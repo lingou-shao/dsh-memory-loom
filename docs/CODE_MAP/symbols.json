@@ -1,0 +1,2868 @@
+{
+  "generatedFrom": "lib/index.js",
+  "note": "机器生成的骨架。语义摘要见同目录 *.md；--check 会核对 md 里的符号引用。",
+  "regions": [
+    {
+      "file": "src/engine/time.ts",
+      "start": 7,
+      "end": 584,
+      "lines": 578,
+      "symbols": [
+        {
+          "kind": "function",
+          "name": "formatterFor",
+          "line": 9,
+          "signature": "function formatterFor(timeZone) {"
+        },
+        {
+          "kind": "function",
+          "name": "isValidTimeZone",
+          "line": 29,
+          "signature": "function isValidTimeZone(timeZone) {"
+        },
+        {
+          "kind": "function",
+          "name": "localParts",
+          "line": 60,
+          "signature": "function localParts(ts, timeZone) {"
+        },
+        {
+          "kind": "function",
+          "name": "offsetAt",
+          "line": 79,
+          "signature": "function offsetAt(ts, timeZone) {"
+        },
+        {
+          "kind": "function",
+          "name": "zonedToUtc",
+          "line": 89,
+          "signature": "function zonedToUtc(parts, timeZone) {"
+        },
+        {
+          "kind": "function",
+          "name": "dayKey",
+          "line": 97,
+          "signature": "function dayKey(ts, timeZone) {"
+        },
+        {
+          "kind": "function",
+          "name": "formatDateTime",
+          "line": 104,
+          "signature": "function formatDateTime(ts, timeZone) {"
+        },
+        {
+          "kind": "function",
+          "name": "endOfLocalDay",
+          "line": 113,
+          "signature": "function endOfLocalDay(ts, timeZone) {"
+        },
+        {
+          "kind": "function",
+          "name": "addDays",
+          "line": 127,
+          "signature": "function addDays(ts, days, timeZone) {"
+        },
+        {
+          "kind": "function",
+          "name": "numberFrom",
+          "line": 158,
+          "signature": "function numberFrom(raw) {"
+        },
+        {
+          "kind": "function",
+          "name": "isoWeekday",
+          "line": 172,
+          "signature": "function isoWeekday(parts) {"
+        },
+        {
+          "kind": "function",
+          "name": "startOfLocalDay",
+          "line": 199,
+          "signature": "function startOfLocalDay(ts, timeZone) {"
+        },
+        {
+          "kind": "function",
+          "name": "dayWindow",
+          "line": 212,
+          "signature": "function dayWindow(ts, timeZone) {"
+        },
+        {
+          "kind": "function",
+          "name": "resolveDue",
+          "line": 255,
+          "signature": "function resolveDue(text, baseTs, timeZone) {"
+        },
+        {
+          "kind": "function",
+          "name": "parseDue",
+          "line": 574,
+          "signature": "function parseDue(text, baseTs, timeZone, options) {"
+        }
+      ]
+    },
+    {
+      "file": "src/engine/types.ts",
+      "start": 585,
+      "end": 1034,
+      "lines": 450,
+      "symbols": [
+        {
+          "kind": "function",
+          "name": "defaultEngineConfig",
+          "line": 587,
+          "signature": "function defaultEngineConfig() {"
+        }
+      ]
+    },
+    {
+      "file": "src/config.ts",
+      "start": 1035,
+      "end": 1335,
+      "lines": 301,
+      "symbols": [
+        {
+          "kind": "function",
+          "name": "renameToolNames",
+          "line": 1105,
+          "signature": "function renameToolNames(text, prefix) {"
+        },
+        {
+          "kind": "function",
+          "name": "toEngineConfig",
+          "line": 1272,
+          "signature": "function toEngineConfig(config) {"
+        },
+        {
+          "kind": "function",
+          "name": "validateConfig",
+          "line": 1321,
+          "signature": "function validateConfig(config) {"
+        }
+      ]
+    },
+    {
+      "file": "src/engine/db.ts",
+      "start": 1336,
+      "end": 1963,
+      "lines": 628,
+      "symbols": [
+        {
+          "kind": "function",
+          "name": "openDatabase",
+          "line": 1788,
+          "signature": "function openDatabase(path) {"
+        },
+        {
+          "kind": "function",
+          "name": "ensureColumn",
+          "line": 1820,
+          "signature": "function ensureColumn(db, table, column, ddl) {"
+        },
+        {
+          "kind": "function",
+          "name": "migrate",
+          "line": 1826,
+          "signature": "function migrate(db) {"
+        },
+        {
+          "kind": "function",
+          "name": "checkpoint",
+          "line": 1957,
+          "signature": "function checkpoint(db) {"
+        }
+      ]
+    },
+    {
+      "file": "src/engine/text.ts",
+      "start": 1964,
+      "end": 3336,
+      "lines": 1373,
+      "symbols": [
+        {
+          "kind": "function",
+          "name": "squeeze",
+          "line": 1981,
+          "signature": "function squeeze(text) {"
+        },
+        {
+          "kind": "function",
+          "name": "cleanAliases",
+          "line": 2063,
+          "signature": "function cleanAliases(input, limit = 3) {"
+        },
+        {
+          "kind": "function",
+          "name": "aliasColumn",
+          "line": 2081,
+          "signature": "function aliasColumn(input, limit = 3) {"
+        },
+        {
+          "kind": "function",
+          "name": "tokensOf",
+          "line": 2090,
+          "signature": "function tokensOf(text) {"
+        },
+        {
+          "kind": "function",
+          "name": "indexText",
+          "line": 2102,
+          "signature": "function indexText(text) {"
+        },
+        {
+          "kind": "function",
+          "name": "eventText",
+          "line": 2123,
+          "signature": "function eventText(event) {"
+        },
+        {
+          "kind": "function",
+          "name": "l0TokensOf",
+          "line": 2150,
+          "signature": "function l0TokensOf(text) {"
+        },
+        {
+          "kind": "function",
+          "name": "tokenSet",
+          "line": 2154,
+          "signature": "function tokenSet(text) {"
+        },
+        {
+          "kind": "function",
+          "name": "jaccard",
+          "line": 2163,
+          "signature": "function jaccard(a, b) {"
+        },
+        {
+          "kind": "function",
+          "name": "quoteKey",
+          "line": 2181,
+          "signature": "function quoteKey(text) {"
+        },
+        {
+          "kind": "function",
+          "name": "quoteMatches",
+          "line": 2201,
+          "signature": "function quoteMatches(quote, source) {"
+        },
+        {
+          "kind": "function",
+          "name": "containment",
+          "line": 2209,
+          "signature": "function containment(needle, haystack) {"
+        },
+        {
+          "kind": "function",
+          "name": "aliasHit",
+          "line": 2245,
+          "signature": "function aliasHit(query, aliases) {"
+        },
+        {
+          "kind": "function",
+          "name": "dfCeiling",
+          "line": 2329,
+          "signature": "function dfCeiling(store, identityId, base) {"
+        },
+        {
+          "kind": "function",
+          "name": "rareLimit",
+          "line": 2359,
+          "signature": "function rareLimit(store, identityId) {"
+        },
+        {
+          "kind": "function",
+          "name": "overlapHit",
+          "line": 2362,
+          "signature": "function overlapHit(store, identityId, query, row) {"
+        },
+        {
+          "kind": "function",
+          "name": "rareTokenHit",
+          "line": 2420,
+          "signature": "function rareTokenHit(store, identityId, query, text) {"
+        },
+        {
+          "kind": "function",
+          "name": "rowText",
+          "line": 2449,
+          "signature": "function rowText(row) {"
+        },
+        {
+          "kind": "function",
+          "name": "compileMatch",
+          "line": 2461,
+          "signature": "function compileMatch(query, limit = 24) {"
+        },
+        {
+          "kind": "function",
+          "name": "compileLooseMatch",
+          "line": 2475,
+          "signature": "function compileLooseMatch(query, limit = 12, contentOnly = false) {"
+        },
+        {
+          "kind": "function",
+          "name": "solidToken",
+          "line": 2504,
+          "signature": "function solidToken(token) {"
+        },
+        {
+          "kind": "function",
+          "name": "solidHit",
+          "line": 2527,
+          "signature": "function solidHit(query, row, min) {"
+        },
+        {
+          "kind": "function",
+          "name": "identitySay",
+          "line": 2613,
+          "signature": "function identitySay(query) {"
+        },
+        {
+          "kind": "function",
+          "name": "addressSay",
+          "line": 2637,
+          "signature": "function addressSay(query) {"
+        },
+        {
+          "kind": "function",
+          "name": "isThinToken",
+          "line": 2654,
+          "signature": "function isThinToken(token) {"
+        },
+        {
+          "kind": "function",
+          "name": "rankQuoteRows",
+          "line": 2681,
+          "signature": "function rankQuoteRows(rows, query, aux = \"\") {"
+        },
+        {
+          "kind": "function",
+          "name": "topicPhrase",
+          "line": 2749,
+          "signature": "function topicPhrase(query) {"
+        },
+        {
+          "kind": "function",
+          "name": "topicLimit",
+          "line": 2885,
+          "signature": "function topicLimit(store, identityId) {"
+        },
+        {
+          "kind": "function",
+          "name": "widenTurn",
+          "line": 2913,
+          "signature": "function widenTurn(meta, seedIndex, opts) {"
+        },
+        {
+          "kind": "function",
+          "name": "estimateTokens",
+          "line": 2948,
+          "signature": "function estimateTokens(text) {"
+        },
+        {
+          "kind": "function",
+          "name": "clip",
+          "line": 2958,
+          "signature": "function clip(text, maxChars) {"
+        },
+        {
+          "kind": "function",
+          "name": "lostSentence",
+          "line": 2972,
+          "signature": "function lostSentence(head, summary, maxChars) {"
+        },
+        {
+          "kind": "const",
+          "name": "TRUNCATION_NOTE",
+          "line": 2997,
+          "signature": "const TRUNCATION_NOTE = (kept, total) => `\\n…[已截断：原消息 ${total} 字，仅保留前 ${kept} 字。要留存全文请调大 l0.maxCharsPerMessage，或分段发送]`;"
+        },
+        {
+          "kind": "function",
+          "name": "storeText",
+          "line": 3008,
+          "signature": "function storeText(text, maxChars) {"
+        },
+        {
+          "kind": "function",
+          "name": "redactSecrets",
+          "line": 3057,
+          "signature": "function redactSecrets(text) {"
+        },
+        {
+          "kind": "function",
+          "name": "containsSecret",
+          "line": 3063,
+          "signature": "function containsSecret(text) {"
+        },
+        {
+          "kind": "function",
+          "name": "looksBoundary",
+          "line": 3174,
+          "signature": "function looksBoundary(text) {"
+        },
+        {
+          "kind": "function",
+          "name": "looksInstructional",
+          "line": 3184,
+          "signature": "function looksInstructional(text) {"
+        },
+        {
+          "kind": "function",
+          "name": "looksPreference",
+          "line": 3222,
+          "signature": "function looksPreference(text) {"
+        },
+        {
+          "kind": "function",
+          "name": "looksWorthKeeping",
+          "line": 3317,
+          "signature": "function looksWorthKeeping(text) {"
+        },
+        {
+          "kind": "function",
+          "name": "normalizeTags",
+          "line": 3322,
+          "signature": "function normalizeTags(tags) {"
+        },
+        {
+          "kind": "function",
+          "name": "sentences",
+          "line": 3331,
+          "signature": "function sentences(text) {"
+        }
+      ]
+    },
+    {
+      "file": "src/engine/store.ts",
+      "start": 3337,
+      "end": 5354,
+      "lines": 2018,
+      "symbols": [
+        {
+          "kind": "function",
+          "name": "asString$1",
+          "line": 3338,
+          "signature": "function asString$1(value, fallback = \"\") {"
+        },
+        {
+          "kind": "function",
+          "name": "asNumber$1",
+          "line": 3341,
+          "signature": "function asNumber$1(value, fallback = 0) {"
+        },
+        {
+          "kind": "function",
+          "name": "asNullableNumber",
+          "line": 3344,
+          "signature": "function asNullableNumber(value) {"
+        },
+        {
+          "kind": "function",
+          "name": "asBoolean",
+          "line": 3347,
+          "signature": "function asBoolean(value) {"
+        },
+        {
+          "kind": "function",
+          "name": "parseJson",
+          "line": 3350,
+          "signature": "function parseJson(value, fallback) {"
+        },
+        {
+          "kind": "function",
+          "name": "identityFrom",
+          "line": 3358,
+          "signature": "function identityFrom(row) {"
+        },
+        {
+          "kind": "function",
+          "name": "sessionFrom",
+          "line": 3373,
+          "signature": "function sessionFrom(row) {"
+        },
+        {
+          "kind": "function",
+          "name": "l0From",
+          "line": 3387,
+          "signature": "function l0From(row) {"
+        },
+        {
+          "kind": "function",
+          "name": "factFrom",
+          "line": 3402,
+          "signature": "function factFrom(row) {"
+        },
+        {
+          "kind": "function",
+          "name": "eventFrom",
+          "line": 3442,
+          "signature": "function eventFrom(row) {"
+        },
+        {
+          "kind": "function",
+          "name": "narrativeFrom",
+          "line": 3465,
+          "signature": "function narrativeFrom(row) {"
+        },
+        {
+          "kind": "function",
+          "name": "nameClosure",
+          "line": 3490,
+          "signature": "function nameClosure(pairs, seeds) {"
+        },
+        {
+          "kind": "class",
+          "name": "MemoryStore",
+          "line": 3514,
+          "signature": "var MemoryStore = class {"
+        },
+        {
+          "kind": "method",
+          "name": "bumpL0",
+          "line": 3543,
+          "signature": "bumpL0(identityId) {"
+        },
+        {
+          "kind": "method",
+          "name": "getMeta",
+          "line": 3562,
+          "signature": "getMeta(key) {"
+        },
+        {
+          "kind": "method",
+          "name": "setMeta",
+          "line": 3567,
+          "signature": "setMeta(key, value) {"
+        },
+        {
+          "kind": "method",
+          "name": "close",
+          "line": 3571,
+          "signature": "close() {"
+        },
+        {
+          "kind": "method",
+          "name": "ensureMaster",
+          "line": 3577,
+          "signature": "ensureMaster(id, name$1, now) {"
+        },
+        {
+          "kind": "method",
+          "name": "getIdentity",
+          "line": 3587,
+          "signature": "getIdentity(id) {"
+        },
+        {
+          "kind": "method",
+          "name": "listIdentities",
+          "line": 3592,
+          "signature": "listIdentities() {"
+        },
+        {
+          "kind": "method",
+          "name": "upsertIdentity",
+          "line": 3596,
+          "signature": "upsertIdentity(identity) {"
+        },
+        {
+          "kind": "method",
+          "name": "touchIdentity",
+          "line": 3608,
+          "signature": "touchIdentity(id, now, purgeAt) {"
+        },
+        {
+          "kind": "method",
+          "name": "setIdentityRole",
+          "line": 3612,
+          "signature": "setIdentityRole(id, role, status, purgeAt) {"
+        },
+        {
+          "kind": "method",
+          "name": "getSession",
+          "line": 3616,
+          "signature": "getSession(sessionId) {"
+        },
+        {
+          "kind": "method",
+          "name": "upsertSession",
+          "line": 3621,
+          "signature": "upsertSession(sessionId, identityId, now, timezone) {"
+        },
+        {
+          "kind": "method",
+          "name": "touchSession",
+          "line": 3631,
+          "signature": "touchSession(sessionId, now, tokens, turnCompleted) {"
+        },
+        {
+          "kind": "method",
+          "name": "noteRoute",
+          "line": 3638,
+          "signature": "noteRoute(sessionId, provider, model) {"
+        },
+        {
+          "kind": "method",
+          "name": "resetSessionCounters",
+          "line": 3648,
+          "signature": "resetSessionCounters(sessionId, consolidatedThrough, keepTokens = false) {"
+        },
+        {
+          "kind": "method",
+          "name": "sessionsDue",
+          "line": 3652,
+          "signature": "sessionsDue(now, triggerTokens, idleMinutes) {"
+        },
+        {
+          "kind": "method",
+          "name": "listSessions",
+          "line": 3663,
+          "signature": "listSessions() {"
+        },
+        {
+          "kind": "method",
+          "name": "appendL0",
+          "line": 3667,
+          "signature": "appendL0(input) {"
+        },
+        {
+          "kind": "method",
+          "name": "rememberDue",
+          "line": 3700,
+          "signature": "rememberDue(id, input) {"
+        },
+        {
+          "kind": "method",
+          "name": "pendingL0",
+          "line": 3744,
+          "signature": "pendingL0(sessionId, limit = 400) {"
+        },
+        {
+          "kind": "method",
+          "name": "pendingL0ForIdentity",
+          "line": 3750,
+          "signature": "pendingL0ForIdentity(identityId, limit = 400) {"
+        },
+        {
+          "kind": "method",
+          "name": "markL0Consolidated",
+          "line": 3756,
+          "signature": "markL0Consolidated(ids) {"
+        },
+        {
+          "kind": "method",
+          "name": "assignL0Event",
+          "line": 3762,
+          "signature": "assignL0Event(ids, eventId) {"
+        },
+        {
+          "kind": "method",
+          "name": "l0TextRange",
+          "line": 3779,
+          "signature": "l0TextRange(from, to, maxChars) {"
+        },
+        {
+          "kind": "method",
+          "name": "backfillEventBody",
+          "line": 3802,
+          "signature": "backfillEventBody(settings) {"
+        },
+        {
+          "kind": "method",
+          "name": "l0ByIds",
+          "line": 3825,
+          "signature": "l0ByIds(ids) {"
+        },
+        {
+          "kind": "method",
+          "name": "l0Range",
+          "line": 3833,
+          "signature": "l0Range(fromId, toId) {"
+        },
+        {
+          "kind": "method",
+          "name": "recentL0",
+          "line": 3837,
+          "signature": "recentL0(identityId, limit) {"
+        },
+        {
+          "kind": "method",
+          "name": "countL0",
+          "line": 3843,
+          "signature": "countL0(identityId) {"
+        },
+        {
+          "kind": "method",
+          "name": "l0Timezones",
+          "line": 3864,
+          "signature": "l0Timezones() {"
+        },
+        {
+          "kind": "method",
+          "name": "l0IdentitySpread",
+          "line": 3884,
+          "signature": "l0IdentitySpread() {"
+        },
+        {
+          "kind": "method",
+          "name": "termDf",
+          "line": 3918,
+          "signature": "termDf(identityId, term) {"
+        },
+        {
+          "kind": "method",
+          "name": "deleteL0ForIdentity",
+          "line": 3945,
+          "signature": "deleteL0ForIdentity(identityId) {"
+        },
+        {
+          "kind": "method",
+          "name": "purgeExpiredL0ForIdentity",
+          "line": 3951,
+          "signature": "purgeExpiredL0ForIdentity(identityId, now) {"
+        },
+        {
+          "kind": "method",
+          "name": "purgeExpiredL0",
+          "line": 3957,
+          "signature": "purgeExpiredL0(now) {"
+        },
+        {
+          "kind": "method",
+          "name": "insertFact",
+          "line": 3963,
+          "signature": "insertFact(fact) {"
+        },
+        {
+          "kind": "method",
+          "name": "getFact",
+          "line": 3985,
+          "signature": "getFact(id) {"
+        },
+        {
+          "kind": "method",
+          "name": "updateFactText",
+          "line": 3990,
+          "signature": "updateFactText(id, text, tags, salience, base, now, slot) {"
+        },
+        {
+          "kind": "method",
+          "name": "updateFactAliases",
+          "line": 4019,
+          "signature": "updateFactAliases(id, aliases, now, limit = 4) {"
+        },
+        {
+          "kind": "method",
+          "name": "addFactAliases",
+          "line": 4038,
+          "signature": "addFactAliases(id, aliases, now, limit = 4) {"
+        },
+        {
+          "kind": "method",
+          "name": "factsMissingAliases",
+          "line": 4054,
+          "signature": "factsMissingAliases(identityId, limit) {"
+        },
+        {
+          "kind": "method",
+          "name": "updateFactState",
+          "line": 4065,
+          "signature": "updateFactState(id, patch) {"
+        },
+        {
+          "kind": "method",
+          "name": "updateFactDue",
+          "line": 4085,
+          "signature": "updateFactDue(id, due, now, extraEvidence = {}) {"
+        },
+        {
+          "kind": "method",
+          "name": "searchFacts",
+          "line": 4101,
+          "signature": "searchFacts(identityId, match, limit, options = {}) {"
+        },
+        {
+          "kind": "method",
+          "name": "slotFacts",
+          "line": 4141,
+          "signature": "slotFacts(identityId, query, limit) {"
+        },
+        {
+          "kind": "method",
+          "name": "slotHead",
+          "line": 4246,
+          "signature": "slotHead(identityId, subject, attr) {"
+        },
+        {
+          "kind": "method",
+          "name": "factsForIdentity",
+          "line": 4257,
+          "signature": "factsForIdentity(identityId, limit = 200) {"
+        },
+        {
+          "kind": "method",
+          "name": "pinnedFacts",
+          "line": 4264,
+          "signature": "pinnedFacts(identityId) {"
+        },
+        {
+          "kind": "method",
+          "name": "recentFacts",
+          "line": 4270,
+          "signature": "recentFacts(identityId, limit) {"
+        },
+        {
+          "kind": "method",
+          "name": "recentPlans",
+          "line": 4292,
+          "signature": "recentPlans(identityId, limit) {"
+        },
+        {
+          "kind": "method",
+          "name": "openPlans",
+          "line": 4300,
+          "signature": "openPlans(identityId, limit, now) {"
+        },
+        {
+          "kind": "method",
+          "name": "overduePlans",
+          "line": 4317,
+          "signature": "overduePlans(identityId, limit, now) {"
+        },
+        {
+          "kind": "method",
+          "name": "markPlanNudged",
+          "line": 4336,
+          "signature": "markPlanNudged(id, now) {"
+        },
+        {
+          "kind": "method",
+          "name": "resolvePlan",
+          "line": 4340,
+          "signature": "resolvePlan(id, outcome, now) {"
+        },
+        {
+          "kind": "method",
+          "name": "expireDueFacts",
+          "line": 4359,
+          "signature": "expireDueFacts(now) {"
+        },
+        {
+          "kind": "method",
+          "name": "markAccessed",
+          "line": 4367,
+          "signature": "markAccessed(id, now, stability, accessCount) {"
+        },
+        {
+          "kind": "method",
+          "name": "purgeFact",
+          "line": 4371,
+          "signature": "purgeFact(id) {"
+        },
+        {
+          "kind": "method",
+          "name": "deleteFactsForIdentity",
+          "line": 4379,
+          "signature": "deleteFactsForIdentity(identityId) {"
+        },
+        {
+          "kind": "method",
+          "name": "purgeIdentityLayers",
+          "line": 4399,
+          "signature": "purgeIdentityLayers(identityId) {"
+        },
+        {
+          "kind": "method",
+          "name": "factsDueForPurge",
+          "line": 4414,
+          "signature": "factsDueForPurge(now) {"
+        },
+        {
+          "kind": "method",
+          "name": "countFacts",
+          "line": 4420,
+          "signature": "countFacts(identityId) {"
+        },
+        {
+          "kind": "method",
+          "name": "insertEvent",
+          "line": 4424,
+          "signature": "insertEvent(event, factIds) {"
+        },
+        {
+          "kind": "method",
+          "name": "searchEvents",
+          "line": 4465,
+          "signature": "searchEvents(identityId, match, limit, bodyWeight = 0) {"
+        },
+        {
+          "kind": "method",
+          "name": "searchL0",
+          "line": 4520,
+          "signature": "searchL0(identityId, match, limit) {"
+        },
+        {
+          "kind": "method",
+          "name": "topicAnchor",
+          "line": 4550,
+          "signature": "topicAnchor(identityId, query, cap) {"
+        },
+        {
+          "kind": "method",
+          "name": "recentTopicTurns",
+          "line": 4614,
+          "signature": "recentTopicTurns(identityId, query, cap) {"
+        },
+        {
+          "kind": "method",
+          "name": "turnSpan",
+          "line": 4650,
+          "signature": "turnSpan(identityId, sessionId, turn) {"
+        },
+        {
+          "kind": "method",
+          "name": "turnMeta",
+          "line": 4667,
+          "signature": "turnMeta(identityId, sessionId, from, to) {"
+        },
+        {
+          "kind": "method",
+          "name": "turnsAfter",
+          "line": 4694,
+          "signature": "turnsAfter(identityId, sessionId, afterTurn, limit) {"
+        },
+        {
+          "kind": "method",
+          "name": "turnsAfterAt",
+          "line": 4727,
+          "signature": "turnsAfterAt(identityId, afterAt, limit) {"
+        },
+        {
+          "kind": "method",
+          "name": "userTurnsBefore",
+          "line": 4757,
+          "signature": "userTurnsBefore(identityId, sessionId, beforeTurn, limit) {"
+        },
+        {
+          "kind": "method",
+          "name": "recentEvents",
+          "line": 4774,
+          "signature": "recentEvents(identityId, limit) {\t\treturn this.db.prepare(`"
+        },
+        {
+          "kind": "method",
+          "name": "eventFactIds",
+          "line": 4779,
+          "signature": "eventFactIds(eventId) {"
+        },
+        {
+          "kind": "method",
+          "name": "recentEventLengths",
+          "line": 4783,
+          "signature": "recentEventLengths(identityId, limit) {"
+        },
+        {
+          "kind": "method",
+          "name": "currentNarrative",
+          "line": 4790,
+          "signature": "currentNarrative() {"
+        },
+        {
+          "kind": "method",
+          "name": "insertNarrative",
+          "line": 4795,
+          "signature": "insertNarrative(text, evidenceCount, now, keep = 3) {"
+        },
+        {
+          "kind": "method",
+          "name": "getImpression",
+          "line": 4804,
+          "signature": "getImpression(identityId) {"
+        },
+        {
+          "kind": "method",
+          "name": "upsertImpression",
+          "line": 4816,
+          "signature": "upsertImpression(identityId, text, confidence, observations, now) {"
+        },
+        {
+          "kind": "method",
+          "name": "countDiaryOn",
+          "line": 4825,
+          "signature": "countDiaryOn(identityId, dayKey$1) {"
+        },
+        {
+          "kind": "method",
+          "name": "countDiary",
+          "line": 4829,
+          "signature": "countDiary(identityId) {"
+        },
+        {
+          "kind": "method",
+          "name": "addDiary",
+          "line": 4833,
+          "signature": "addDiary(identityId, entry, dayKey$1, now) {"
+        },
+        {
+          "kind": "method",
+          "name": "recentDiary",
+          "line": 4839,
+          "signature": "recentDiary(identityId, limit) {"
+        },
+        {
+          "kind": "method",
+          "name": "diaryOnDay",
+          "line": 4849,
+          "signature": "diaryOnDay(dayKey$1) {"
+        },
+        {
+          "kind": "method",
+          "name": "recentDiaryDays",
+          "line": 4862,
+          "signature": "recentDiaryDays(limit) {"
+        },
+        {
+          "kind": "method",
+          "name": "insertPreference",
+          "line": 4866,
+          "signature": "insertPreference(identityId, text, sourceL0, now) {"
+        },
+        {
+          "kind": "method",
+          "name": "searchPreferences",
+          "line": 4878,
+          "signature": "searchPreferences(identityId, match, limit) {"
+        },
+        {
+          "kind": "method",
+          "name": "getPreference",
+          "line": 4892,
+          "signature": "getPreference(id) {"
+        },
+        {
+          "kind": "method",
+          "name": "retirePreference",
+          "line": 4911,
+          "signature": "retirePreference(id) {"
+        },
+        {
+          "kind": "method",
+          "name": "purgePreference",
+          "line": 4915,
+          "signature": "purgePreference(id) {"
+        },
+        {
+          "kind": "method",
+          "name": "recentPreferences",
+          "line": 4927,
+          "signature": "recentPreferences(identityId, limit) {"
+        },
+        {
+          "kind": "method",
+          "name": "clockRuleRows",
+          "line": 4946,
+          "signature": "clockRuleRows(identityId, limit) {"
+        },
+        {
+          "kind": "method",
+          "name": "quotesOnDay",
+          "line": 4990,
+          "signature": "quotesOnDay(identityId, at, timeZone, limit, festive) {"
+        },
+        {
+          "kind": "method",
+          "name": "preferenceTexts",
+          "line": 5122,
+          "signature": "preferenceTexts(identityId) {"
+        },
+        {
+          "kind": "method",
+          "name": "boundaryPreferences",
+          "line": 5139,
+          "signature": "boundaryPreferences(identityId, limit) {"
+        },
+        {
+          "kind": "method",
+          "name": "personaZones",
+          "line": 5152,
+          "signature": "personaZones() {"
+        },
+        {
+          "kind": "method",
+          "name": "personaZone",
+          "line": 5163,
+          "signature": "personaZone(zone) {"
+        },
+        {
+          "kind": "method",
+          "name": "upsertPersonaZone",
+          "line": 5167,
+          "signature": "upsertPersonaZone(zone) {"
+        },
+        {
+          "kind": "method",
+          "name": "setPersonaLock",
+          "line": 5175,
+          "signature": "setPersonaLock(zone, locked, now) {"
+        },
+        {
+          "kind": "method",
+          "name": "personaOverlays",
+          "line": 5179,
+          "signature": "personaOverlays(identityId) {"
+        },
+        {
+          "kind": "method",
+          "name": "upsertPersonaOverlay",
+          "line": 5188,
+          "signature": "upsertPersonaOverlay(identityId, zone, text, now) {"
+        },
+        {
+          "kind": "method",
+          "name": "addPersonaHistory",
+          "line": 5195,
+          "signature": "addPersonaHistory(zone, oldText, newText, source, actor, now) {"
+        },
+        {
+          "kind": "method",
+          "name": "personaHistory",
+          "line": 5199,
+          "signature": "personaHistory(limit = 50) {"
+        },
+        {
+          "kind": "method",
+          "name": "insertClaim",
+          "line": 5211,
+          "signature": "insertClaim(input) {"
+        },
+        {
+          "kind": "method",
+          "name": "claims",
+          "line": 5218,
+          "signature": "claims(status) {"
+        },
+        {
+          "kind": "method",
+          "name": "pendingClaimForSession",
+          "line": 5235,
+          "signature": "pendingClaimForSession(sessionId) {"
+        },
+        {
+          "kind": "method",
+          "name": "reviewClaim",
+          "line": 5239,
+          "signature": "reviewClaim(id, approved, note, now) {"
+        },
+        {
+          "kind": "method",
+          "name": "addEdge",
+          "line": 5243,
+          "signature": "addEdge(fromId, toId, edgeType, now) {"
+        },
+        {
+          "kind": "method",
+          "name": "edgesFor",
+          "line": 5247,
+          "signature": "edgesFor(factId) {"
+        },
+        {
+          "kind": "method",
+          "name": "enqueueJob",
+          "line": 5255,
+          "signature": "enqueueJob(kind, payload, dedupeKey, now, nextAt = now) {"
+        },
+        {
+          "kind": "method",
+          "name": "dueJobs",
+          "line": 5266,
+          "signature": "dueJobs(now, limit = 20) {"
+        },
+        {
+          "kind": "method",
+          "name": "updateJob",
+          "line": 5281,
+          "signature": "updateJob(id, patch, now) {"
+        },
+        {
+          "kind": "method",
+          "name": "deadLetter",
+          "line": 5287,
+          "signature": "deadLetter(kind, payload, error, now, dedupeKey = null) {"
+        },
+        {
+          "kind": "method",
+          "name": "deadJobCount",
+          "line": 5296,
+          "signature": "deadJobCount() {"
+        },
+        {
+          "kind": "method",
+          "name": "oldestDeadJobAt",
+          "line": 5300,
+          "signature": "oldestDeadJobAt() {"
+        },
+        {
+          "kind": "method",
+          "name": "audit",
+          "line": 5304,
+          "signature": "audit(actor, action, entity, entityId, detail, now) {"
+        },
+        {
+          "kind": "method",
+          "name": "auditRecords",
+          "line": 5308,
+          "signature": "auditRecords(limit = 50) {"
+        },
+        {
+          "kind": "method",
+          "name": "dailyCalls",
+          "line": 5320,
+          "signature": "dailyCalls(identityId, day) {"
+        },
+        {
+          "kind": "method",
+          "name": "addUsage",
+          "line": 5325,
+          "signature": "addUsage(identityId, day, calls, inputTokens, outputTokens) {"
+        },
+        {
+          "kind": "method",
+          "name": "trace",
+          "line": 5333,
+          "signature": "trace(entry) {"
+        },
+        {
+          "kind": "method",
+          "name": "pruneTraces",
+          "line": 5337,
+          "signature": "pruneTraces(before) {"
+        },
+        {
+          "kind": "method",
+          "name": "traces",
+          "line": 5341,
+          "signature": "traces(limit = 50) {"
+        }
+      ]
+    },
+    {
+      "file": "src/engine/decay.ts",
+      "start": 5355,
+      "end": 5424,
+      "lines": 70,
+      "symbols": [
+        {
+          "kind": "function",
+          "name": "strength",
+          "line": 5361,
+          "signature": "function strength({ base, stability, ageDays: ageDays$1, d }) {"
+        },
+        {
+          "kind": "function",
+          "name": "boostedStability",
+          "line": 5374,
+          "signature": "function boostedStability(stability, boost, sMax) {"
+        },
+        {
+          "kind": "function",
+          "name": "expiryFactor",
+          "line": 5388,
+          "signature": "function expiryFactor(daysSinceExpiry, halfLifeDays, floor) {"
+        },
+        {
+          "kind": "function",
+          "name": "baseFromSalience",
+          "line": 5399,
+          "signature": "function baseFromSalience(salience) {"
+        },
+        {
+          "kind": "function",
+          "name": "finalScore",
+          "line": 5410,
+          "signature": "function finalScore(parts) {"
+        },
+        {
+          "kind": "function",
+          "name": "clamp01",
+          "line": 5415,
+          "signature": "function clamp01(value) {"
+        },
+        {
+          "kind": "function",
+          "name": "ageDays",
+          "line": 5420,
+          "signature": "function ageDays(now, since) {"
+        }
+      ]
+    },
+    {
+      "file": "src/engine/domain.ts",
+      "start": 5425,
+      "end": 5730,
+      "lines": 306,
+      "symbols": [
+        {
+          "kind": "function",
+          "name": "detectDomain",
+          "line": 5700,
+          "signature": "function detectDomain(text) {"
+        }
+      ]
+    },
+    {
+      "file": "src/engine/salience.ts",
+      "start": 5731,
+      "end": 5922,
+      "lines": 192,
+      "symbols": [
+        {
+          "kind": "function",
+          "name": "countHits",
+          "line": 5845,
+          "signature": "function countHits(text, phrases) {"
+        },
+        {
+          "kind": "function",
+          "name": "readEmotion",
+          "line": 5863,
+          "signature": "function readEmotion(text) {"
+        },
+        {
+          "kind": "function",
+          "name": "blendEmotion",
+          "line": 5912,
+          "signature": "function blendEmotion(rule, model) {"
+        }
+      ]
+    },
+    {
+      "file": "src/engine/segment.ts",
+      "start": 5923,
+      "end": 6145,
+      "lines": 223,
+      "symbols": [
+        {
+          "kind": "function",
+          "name": "median",
+          "line": 5925,
+          "signature": "function median(values) {"
+        },
+        {
+          "kind": "function",
+          "name": "dynamicBound",
+          "line": 5937,
+          "signature": "function dynamicBound(context, config) {"
+        },
+        {
+          "kind": "function",
+          "name": "makeSegment",
+          "line": 5950,
+          "signature": "function makeSegment(units, fromIndex, toIndex, reason, secondary) {"
+        },
+        {
+          "kind": "function",
+          "name": "coherence",
+          "line": 5993,
+          "signature": "function coherence(left, right) {"
+        },
+        {
+          "kind": "function",
+          "name": "arc",
+          "line": 5997,
+          "signature": "function arc(left, right) {"
+        },
+        {
+          "kind": "function",
+          "name": "mergePair",
+          "line": 6001,
+          "signature": "function mergePair(units, left, right) {"
+        },
+        {
+          "kind": "function",
+          "name": "segmentTurns",
+          "line": 6017,
+          "signature": "function segmentTurns(units, config, context = {}) {"
+        }
+      ]
+    },
+    {
+      "file": "src/engine/consolidate.ts",
+      "start": 6146,
+      "end": 8404,
+      "lines": 2259,
+      "symbols": [
+        {
+          "kind": "function",
+          "name": "withTimeout",
+          "line": 6148,
+          "signature": "async function withTimeout(task, ms, outer) {"
+        },
+        {
+          "kind": "function",
+          "name": "parseJsonReply",
+          "line": 6161,
+          "signature": "function parseJsonReply(text) {"
+        },
+        {
+          "kind": "function",
+          "name": "asNumber",
+          "line": 6173,
+          "signature": "function asNumber(value, fallback) {"
+        },
+        {
+          "kind": "function",
+          "name": "parseOneObject",
+          "line": 6181,
+          "signature": "function parseOneObject(text) {"
+        },
+        {
+          "kind": "function",
+          "name": "jsonObjectsIn",
+          "line": 6199,
+          "signature": "function jsonObjectsIn(text) {"
+        },
+        {
+          "kind": "function",
+          "name": "parseJsonLines",
+          "line": 6250,
+          "signature": "function parseJsonLines(text) {"
+        },
+        {
+          "kind": "function",
+          "name": "asString",
+          "line": 6267,
+          "signature": "function asString(value) {"
+        },
+        {
+          "kind": "function",
+          "name": "parseKind",
+          "line": 6277,
+          "signature": "function parseKind(value, text) {"
+        },
+        {
+          "kind": "function",
+          "name": "toTurnUnits",
+          "line": 6285,
+          "signature": "function toTurnUnits(rows) {"
+        },
+        {
+          "kind": "function",
+          "name": "extractRules",
+          "line": 6363,
+          "signature": "function extractRules(names, aliasCount, plural) {"
+        },
+        {
+          "kind": "function",
+          "name": "aliasShape",
+          "line": 6402,
+          "signature": "function aliasShape(aliasCount) {"
+        },
+        {
+          "kind": "function",
+          "name": "extractShape",
+          "line": 6411,
+          "signature": "function extractShape(aliasFields) {"
+        },
+        {
+          "kind": "function",
+          "name": "extractPrompt",
+          "line": 6414,
+          "signature": "function extractPrompt(text, locale, names, aliasCount = 0) {"
+        },
+        {
+          "kind": "function",
+          "name": "extractBatchPrompt",
+          "line": 6449,
+          "signature": "function extractBatchPrompt(texts, locale, names, aliasCount = 0) {"
+        },
+        {
+          "kind": "function",
+          "name": "judgePrompt",
+          "line": 6474,
+          "signature": "function judgePrompt(candidates, neighbors) {"
+        },
+        {
+          "kind": "function",
+          "name": "stripOpener",
+          "line": 6504,
+          "signature": "function stripOpener(text) {"
+        },
+        {
+          "kind": "function",
+          "name": "episodeTitle",
+          "line": 6531,
+          "signature": "function episodeTitle(parts, fallback) {"
+        },
+        {
+          "kind": "function",
+          "name": "episodeSummary",
+          "line": 6554,
+          "signature": "function episodeSummary(parts, fallback) {"
+        },
+        {
+          "kind": "function",
+          "name": "selfSlotAttrs",
+          "line": 6686,
+          "signature": "function selfSlotAttrs(query) {"
+        },
+        {
+          "kind": "function",
+          "name": "kinSubjectsOf",
+          "line": 6733,
+          "signature": "function kinSubjectsOf(text) {"
+        },
+        {
+          "kind": "function",
+          "name": "kinSlotAttrs",
+          "line": 6780,
+          "signature": "function kinSlotAttrs(query) {"
+        },
+        {
+          "kind": "function",
+          "name": "kinSlotOf",
+          "line": 6797,
+          "signature": "function kinSlotOf(text, anchor, distance) {"
+        },
+        {
+          "kind": "function",
+          "name": "slotField",
+          "line": 6872,
+          "signature": "function slotField(raw, max, allowPronoun) {"
+        },
+        {
+          "kind": "function",
+          "name": "slotOf",
+          "line": 6883,
+          "signature": "function slotOf(text) {"
+        },
+        {
+          "kind": "function",
+          "name": "slotFromModel",
+          "line": 6937,
+          "signature": "function slotFromModel(record, text) {"
+        },
+        {
+          "kind": "function",
+          "name": "userTurnsOf",
+          "line": 6967,
+          "signature": "function userTurnsOf(text) {"
+        },
+        {
+          "kind": "function",
+          "name": "personAlias",
+          "line": 7034,
+          "signature": "function personAlias(clean, anchor, distance) {"
+        },
+        {
+          "kind": "function",
+          "name": "topicAnchor",
+          "line": 7048,
+          "signature": "function topicAnchor(store, identityId, sessionId, beforeTurn) {"
+        },
+        {
+          "kind": "function",
+          "name": "conditionAliases",
+          "line": 7106,
+          "signature": "function conditionAliases(text) {"
+        },
+        {
+          "kind": "function",
+          "name": "extractWithRules",
+          "line": 7125,
+          "signature": "function extractWithRules(text, domain, locale, now = Date.now(), timeZone = \"UTC\", priorAnchor = null) {"
+        },
+        {
+          "kind": "function",
+          "name": "hasTemporal",
+          "line": 7263,
+          "signature": "function hasTemporal(text, now, timeZone) {"
+        },
+        {
+          "kind": "function",
+          "name": "extractionFromJson",
+          "line": 7284,
+          "signature": "function extractionFromJson(json, segment, text, aliasLimit, requireQuote) {"
+        },
+        {
+          "kind": "function",
+          "name": "extractWithModel",
+          "line": 7360,
+          "signature": "async function extractWithModel(deps, text, identity, segment) {"
+        },
+        {
+          "kind": "function",
+          "name": "extractBatchWithModel",
+          "line": 7418,
+          "signature": "async function extractBatchWithModel(deps, batch, identity) {"
+        },
+        {
+          "kind": "function",
+          "name": "findNeighbours",
+          "line": 7460,
+          "signature": "function findNeighbours(store, identityId, candidates) {"
+        },
+        {
+          "kind": "function",
+          "name": "judgeWithRules",
+          "line": 7474,
+          "signature": "function judgeWithRules(candidate, neighbours, segmentSalience) {"
+        },
+        {
+          "kind": "function",
+          "name": "numbersOf$1",
+          "line": 7513,
+          "signature": "function numbersOf$1(text) {"
+        },
+        {
+          "kind": "function",
+          "name": "judgeWithModel",
+          "line": 7517,
+          "signature": "async function judgeWithModel(deps, identity, candidates, neighbours, segmentSalience) {"
+        },
+        {
+          "kind": "function",
+          "name": "correctionMarker",
+          "line": 7557,
+          "signature": "function correctionMarker(text) {"
+        },
+        {
+          "kind": "function",
+          "name": "numbersIn",
+          "line": 7582,
+          "signature": "function numbersIn(text) {"
+        },
+        {
+          "kind": "function",
+          "name": "correctionFlip",
+          "line": 7612,
+          "signature": "function correctionFlip(text) {"
+        },
+        {
+          "kind": "function",
+          "name": "sharedBigrams",
+          "line": 7623,
+          "signature": "function sharedBigrams(a, b) {"
+        },
+        {
+          "kind": "function",
+          "name": "findRevisionTarget",
+          "line": 7650,
+          "signature": "function findRevisionTarget(store, identityId, text, candidateText) {"
+        },
+        {
+          "kind": "function",
+          "name": "reconcileDue",
+          "line": 7725,
+          "signature": "function reconcileDue(target, next, timeZone) {"
+        },
+        {
+          "kind": "function",
+          "name": "judgeAgainst",
+          "line": 7758,
+          "signature": "function judgeAgainst(store, identityId, candidate, judgement, segmentL0) {"
+        },
+        {
+          "kind": "function",
+          "name": "applyCandidate",
+          "line": 7777,
+          "signature": "function applyCandidate(input) {"
+        },
+        {
+          "kind": "function",
+          "name": "seedImpression",
+          "line": 7956,
+          "signature": "function seedImpression(store, identity, now) {"
+        },
+        {
+          "kind": "function",
+          "name": "narrativeEvidence",
+          "line": 7964,
+          "signature": "function narrativeEvidence(store) {"
+        },
+        {
+          "kind": "function",
+          "name": "worseReason",
+          "line": 8000,
+          "signature": "function worseReason(current, next) {"
+        },
+        {
+          "kind": "function",
+          "name": "dailyBudgetSpent",
+          "line": 8018,
+          "signature": "function dailyBudgetSpent(deps, identityId) {"
+        },
+        {
+          "kind": "function",
+          "name": "consolidateSession",
+          "line": 8034,
+          "signature": "async function consolidateSession(deps, sessionId, identity) {"
+        },
+        {
+          "kind": "function",
+          "name": "reviseNarrative",
+          "line": 8371,
+          "signature": "async function reviseNarrative(deps, identity) {"
+        }
+      ]
+    },
+    {
+      "file": "src/engine/roles.ts",
+      "start": 8405,
+      "end": 8602,
+      "lines": 198,
+      "symbols": [
+        {
+          "kind": "function",
+          "name": "identityForSession",
+          "line": 8415,
+          "signature": "function identityForSession(store, sessionId, now, timezone = null) {"
+        },
+        {
+          "kind": "function",
+          "name": "claimIdentity",
+          "line": 8426,
+          "signature": "function claimIdentity(input) {"
+        },
+        {
+          "kind": "function",
+          "name": "mergeIdentities",
+          "line": 8453,
+          "signature": "function mergeIdentities(store, fromId, toId, now) {"
+        },
+        {
+          "kind": "function",
+          "name": "reviewClaim",
+          "line": 8480,
+          "signature": "function reviewClaim(input) {"
+        },
+        {
+          "kind": "function",
+          "name": "requestDeletion",
+          "line": 8528,
+          "signature": "function requestDeletion(input) {"
+        },
+        {
+          "kind": "function",
+          "name": "markVisitorFacts",
+          "line": 8571,
+          "signature": "function markVisitorFacts(store, identityId, now) {"
+        },
+        {
+          "kind": "function",
+          "name": "canCrossQuery",
+          "line": 8589,
+          "signature": "function canCrossQuery(actor) {"
+        },
+        {
+          "kind": "function",
+          "name": "isVisibleCrossIdentity",
+          "line": 8596,
+          "signature": "function isVisibleCrossIdentity(role, fact) {"
+        }
+      ]
+    },
+    {
+      "file": "src/engine/maintenance.ts",
+      "start": 8603,
+      "end": 8772,
+      "lines": 170,
+      "symbols": [
+        {
+          "kind": "function",
+          "name": "runMaintenance",
+          "line": 8612,
+          "signature": "function runMaintenance(deps) {"
+        },
+        {
+          "kind": "function",
+          "name": "sweepDuplicates",
+          "line": 8740,
+          "signature": "function sweepDuplicates(store, now) {"
+        }
+      ]
+    },
+    {
+      "file": "src/engine/backup.ts",
+      "start": 8773,
+      "end": 8852,
+      "lines": 80,
+      "symbols": [
+        {
+          "kind": "function",
+          "name": "backupDirFor",
+          "line": 8776,
+          "signature": "function backupDirFor(dbPath, configured) {"
+        },
+        {
+          "kind": "function",
+          "name": "listSnapshots",
+          "line": 8781,
+          "signature": "function listSnapshots(dir) {"
+        },
+        {
+          "kind": "function",
+          "name": "latestSnapshotMs",
+          "line": 8789,
+          "signature": "function latestSnapshotMs(dir) {"
+        },
+        {
+          "kind": "function",
+          "name": "backupLastAt",
+          "line": 8802,
+          "signature": "function backupLastAt(store) {"
+        },
+        {
+          "kind": "function",
+          "name": "pruneSnapshots",
+          "line": 8807,
+          "signature": "function pruneSnapshots(dir, keep) {"
+        },
+        {
+          "kind": "function",
+          "name": "snapshotStore",
+          "line": 8832,
+          "signature": "function snapshotStore(deps) {"
+        }
+      ]
+    },
+    {
+      "file": "src/engine/render.ts",
+      "start": 8853,
+      "end": 10453,
+      "lines": 1601,
+      "symbols": [
+        {
+          "kind": "function",
+          "name": "isPlanOutcome",
+          "line": 9019,
+          "signature": "function isPlanOutcome(value) {"
+        },
+        {
+          "kind": "function",
+          "name": "toneNote",
+          "line": 9045,
+          "signature": "function toneNote(valence, arousal, locale) {"
+        },
+        {
+          "kind": "function",
+          "name": "withTone",
+          "line": 9061,
+          "signature": "function withTone(text, item, config, locale) {"
+        },
+        {
+          "kind": "function",
+          "name": "shortDate",
+          "line": 9067,
+          "signature": "function shortDate(value, timezone, now, locale) {"
+        },
+        {
+          "kind": "function",
+          "name": "anchorRelativeTime",
+          "line": 9129,
+          "signature": "function anchorRelativeTime(text, at, timezone, now, locale) {"
+        },
+        {
+          "kind": "function",
+          "name": "dueWindowHit",
+          "line": 9185,
+          "signature": "function dueWindowHit(text, said, at, timeZone) {"
+        },
+        {
+          "kind": "function",
+          "name": "lunarDayNo",
+          "line": 9407,
+          "signature": "function lunarDayNo(raw) {"
+        },
+        {
+          "kind": "function",
+          "name": "lunarTable",
+          "line": 9439,
+          "signature": "function lunarTable(timeZone, day) {"
+        },
+        {
+          "kind": "function",
+          "name": "springLunar",
+          "line": 9499,
+          "signature": "function springLunar(dayNo, day, timeZone) {"
+        },
+        {
+          "kind": "function",
+          "name": "lunarStarts",
+          "line": 9522,
+          "signature": "function lunarStarts() {"
+        },
+        {
+          "kind": "function",
+          "name": "lunarFromTable",
+          "line": 9547,
+          "signature": "function lunarFromTable(month, dayNo, dayOrd) {"
+        },
+        {
+          "kind": "function",
+          "name": "nextLunar",
+          "line": 9574,
+          "signature": "function nextLunar(month, dayNo, day, timeZone) {"
+        },
+        {
+          "kind": "function",
+          "name": "solarTermList",
+          "line": 9619,
+          "signature": "function solarTermList() {"
+        },
+        {
+          "kind": "function",
+          "name": "solarTermAt",
+          "line": 9645,
+          "signature": "function solarTermAt(name, baseTs, day, timeZone) {"
+        },
+        {
+          "kind": "function",
+          "name": "festivalAt",
+          "line": 9672,
+          "signature": "function festivalAt(name, baseTs, day, timeZone) {"
+        },
+        {
+          "kind": "function",
+          "name": "lunarDayWindow",
+          "line": 9749,
+          "signature": "function lunarDayWindow(ts, phrase, timeZone) {"
+        },
+        {
+          "kind": "function",
+          "name": "festiveDue",
+          "line": 9966,
+          "signature": "function festiveDue(text, baseTs, timeZone) {"
+        },
+        {
+          "kind": "function",
+          "name": "latestDue",
+          "line": 9998,
+          "signature": "function latestDue(text, said, timeZone, options) {"
+        },
+        {
+          "kind": "function",
+          "name": "eventDayKey",
+          "line": 10094,
+          "signature": "function eventDayKey(text, at, timezone) {"
+        },
+        {
+          "kind": "function",
+          "name": "sharedContent",
+          "line": 10130,
+          "signature": "function sharedContent(a, b) {"
+        },
+        {
+          "kind": "function",
+          "name": "dueLabel",
+          "line": 10167,
+          "signature": "function dueLabel(from, to, precision, timezone, now, locale) {"
+        },
+        {
+          "kind": "function",
+          "name": "factLine",
+          "line": 10173,
+          "signature": "function factLine(item, copy, timezone, now, locale) {"
+        },
+        {
+          "kind": "function",
+          "name": "planLine",
+          "line": 10220,
+          "signature": "function planLine(plan, copy, timezone, now, locale) {"
+        },
+        {
+          "kind": "function",
+          "name": "renderPersona",
+          "line": 10271,
+          "signature": "function renderPersona(zones, overlays, config) {"
+        },
+        {
+          "kind": "function",
+          "name": "renderMemoryBlock",
+          "line": 10290,
+          "signature": "function renderMemoryBlock(result, config, timezone, now = Date.now()) {"
+        },
+        {
+          "kind": "function",
+          "name": "renderProtocol",
+          "line": 10428,
+          "signature": "function renderProtocol(config) {"
+        }
+      ]
+    },
+    {
+      "file": "src/engine/retrieval.ts",
+      "start": 10454,
+      "end": 11342,
+      "lines": 889,
+      "symbols": [
+        {
+          "kind": "function",
+          "name": "hasNegation",
+          "line": 10477,
+          "signature": "function hasNegation(text) {"
+        },
+        {
+          "kind": "function",
+          "name": "numbersOf",
+          "line": 10480,
+          "signature": "function numbersOf(text) {"
+        },
+        {
+          "kind": "function",
+          "name": "detectConflict",
+          "line": 10492,
+          "signature": "function detectConflict(query, factText) {"
+        },
+        {
+          "kind": "function",
+          "name": "disagrees",
+          "line": 10519,
+          "signature": "function disagrees(left, right) {"
+        },
+        {
+          "kind": "function",
+          "name": "scanContradictions",
+          "line": 10549,
+          "signature": "function scanContradictions(store, identityId, limit = 3) {"
+        },
+        {
+          "kind": "function",
+          "name": "normalize",
+          "line": 10583,
+          "signature": "function normalize(raw, top) {"
+        },
+        {
+          "kind": "function",
+          "name": "scoreFact",
+          "line": 10587,
+          "signature": "function scoreFact(fact, similarity, config, now, possiblyStale) {"
+        },
+        {
+          "kind": "function",
+          "name": "planItem",
+          "line": 10653,
+          "signature": "function planItem(fact, overdue, now, nudgeGapMs) {"
+        },
+        {
+          "kind": "function",
+          "name": "clockNumber",
+          "line": 10710,
+          "signature": "function clockNumber(text) {"
+        },
+        {
+          "kind": "function",
+          "name": "clockMinute",
+          "line": 10721,
+          "signature": "function clockMinute(modifier, numberText, half) {"
+        },
+        {
+          "kind": "function",
+          "name": "clockPointsIn",
+          "line": 10738,
+          "signature": "function clockPointsIn(text) {"
+        },
+        {
+          "kind": "function",
+          "name": "clockNoteOf",
+          "line": 10774,
+          "signature": "function clockNoteOf(text, now, timeZone) {"
+        },
+        {
+          "kind": "function",
+          "name": "planOutcomesOf",
+          "line": 10821,
+          "signature": "function planOutcomesOf(store, identityId, now, cap = 2) {"
+        },
+        {
+          "kind": "function",
+          "name": "recall",
+          "line": 10879,
+          "signature": "function recall(input) {"
+        }
+      ]
+    },
+    {
+      "file": "src/engine/persona.ts",
+      "start": 11343,
+      "end": 11519,
+      "lines": 177,
+      "symbols": [
+        {
+          "kind": "function",
+          "name": "defaultZones",
+          "line": 11345,
+          "signature": "function defaultZones(now) {"
+        },
+        {
+          "kind": "function",
+          "name": "seedPersona",
+          "line": 11390,
+          "signature": "function seedPersona(store, now) {"
+        },
+        {
+          "kind": "function",
+          "name": "writePersona",
+          "line": 11399,
+          "signature": "function writePersona(input) {"
+        },
+        {
+          "kind": "function",
+          "name": "setLock",
+          "line": 11499,
+          "signature": "function setLock(store, now, zone, locked, confirmed) {"
+        }
+      ]
+    },
+    {
+      "file": "src/engine/diary-mirror.ts",
+      "start": 11520,
+      "end": 11579,
+      "lines": 60,
+      "symbols": [
+        {
+          "kind": "function",
+          "name": "diaryMirrorRoot",
+          "line": 11536,
+          "signature": "function diaryMirrorRoot(dbPath, dir) {"
+        },
+        {
+          "kind": "function",
+          "name": "clockIn",
+          "line": 11546,
+          "signature": "function clockIn(ts, timezone) {"
+        },
+        {
+          "kind": "function",
+          "name": "renderDiaryDay",
+          "line": 11561,
+          "signature": "function renderDiaryDay(dayKeyValue, rows, locale, timezone) {"
+        }
+      ]
+    },
+    {
+      "file": "src/engine/index.ts",
+      "start": 11580,
+      "end": 13287,
+      "lines": 1708,
+      "symbols": [
+        {
+          "kind": "class",
+          "name": "MemoryEngine",
+          "line": 11593,
+          "signature": "var MemoryEngine = class MemoryEngine {"
+        },
+        {
+          "kind": "method",
+          "name": "now",
+          "line": 11630,
+          "signature": "now() {"
+        },
+        {
+          "kind": "method",
+          "name": "close",
+          "line": 11634,
+          "signature": "close() {"
+        },
+        {
+          "kind": "method",
+          "name": "diaryMirror",
+          "line": 11644,
+          "signature": "get diaryMirror() {"
+        },
+        {
+          "kind": "method",
+          "name": "syncDiary",
+          "line": 11658,
+          "signature": "syncDiary(limit = 2) {"
+        },
+        {
+          "kind": "method",
+          "name": "ensureSession",
+          "line": 11686,
+          "signature": "ensureSession(sessionId, options = {}) {"
+        },
+        {
+          "kind": "method",
+          "name": "identityOf",
+          "line": 11700,
+          "signature": "identityOf(sessionId) {"
+        },
+        {
+          "kind": "method",
+          "name": "noteRoute",
+          "line": 11705,
+          "signature": "noteRoute(sessionId, provider, model) {"
+        },
+        {
+          "kind": "method",
+          "name": "timezoneOf",
+          "line": 11718,
+          "signature": "timezoneOf(sessionId) {"
+        },
+        {
+          "kind": "method",
+          "name": "recordMessage",
+          "line": 11726,
+          "signature": "recordMessage(input) {"
+        },
+        {
+          "kind": "method",
+          "name": "completeTurn",
+          "line": 11748,
+          "signature": "completeTurn(sessionId) {"
+        },
+        {
+          "kind": "method",
+          "name": "emergencyFlush",
+          "line": 11756,
+          "signature": "emergencyFlush() {"
+        },
+        {
+          "kind": "method",
+          "name": "recallFor",
+          "line": 11765,
+          "signature": "recallFor(sessionId, query, cacheKey) {"
+        },
+        {
+          "kind": "method",
+          "name": "personaFor",
+          "line": 11827,
+          "signature": "personaFor(identityId) {"
+        },
+        {
+          "kind": "method",
+          "name": "noteAccess",
+          "line": 11831,
+          "signature": "noteAccess(ids) {"
+        },
+        {
+          "kind": "method",
+          "name": "lastUserText",
+          "line": 11835,
+          "signature": "lastUserText(identityId) {"
+        },
+        {
+          "kind": "method",
+          "name": "consolidate",
+          "line": 11843,
+          "signature": "async consolidate(sessionId) {"
+        },
+        {
+          "kind": "method",
+          "name": "rebuildAliases",
+          "line": 11886,
+          "signature": "async rebuildAliases(input) {"
+        },
+        {
+          "kind": "method",
+          "name": "dueSessions",
+          "line": 11955,
+          "signature": "dueSessions() {"
+        },
+        {
+          "kind": "method",
+          "name": "dailyCalls",
+          "line": 11969,
+          "signature": "dailyCalls(identityId, sessionId) {"
+        },
+        {
+          "kind": "method",
+          "name": "maintain",
+          "line": 11974,
+          "signature": "maintain() {"
+        },
+        {
+          "kind": "method",
+          "name": "searchFor",
+          "line": 11987,
+          "signature": "searchFor(input) {"
+        },
+        {
+          "kind": "method",
+          "name": "writeFact",
+          "line": 12851,
+          "signature": "writeFact(input) {"
+        },
+        {
+          "kind": "method",
+          "name": "forget",
+          "line": 12971,
+          "signature": "forget(input) {"
+        },
+        {
+          "kind": "method",
+          "name": "forgetPreference",
+          "line": 13010,
+          "signature": "forgetPreference(input) {"
+        },
+        {
+          "kind": "method",
+          "name": "settle",
+          "line": 13058,
+          "signature": "settle(input) {"
+        },
+        {
+          "kind": "method",
+          "name": "resolve",
+          "line": 13135,
+          "signature": "resolve(input) {"
+        },
+        {
+          "kind": "method",
+          "name": "profile",
+          "line": 13213,
+          "signature": "profile(identityId) {"
+        },
+        {
+          "kind": "method",
+          "name": "writePersona",
+          "line": 13228,
+          "signature": "writePersona(input) {"
+        },
+        {
+          "kind": "method",
+          "name": "lockPersona",
+          "line": 13236,
+          "signature": "lockPersona(zone, locked, confirmed) {"
+        },
+        {
+          "kind": "method",
+          "name": "erase",
+          "line": 13240,
+          "signature": "erase(input) {"
+        },
+        {
+          "kind": "method",
+          "name": "degradeVisitor",
+          "line": 13251,
+          "signature": "degradeVisitor(identity) {"
+        },
+        {
+          "kind": "method",
+          "name": "exportData",
+          "line": 13255,
+          "signature": "exportData(identityId) {"
+        },
+        {
+          "kind": "method",
+          "name": "stats",
+          "line": 13271,
+          "signature": "stats(identityId) {"
+        },
+        {
+          "kind": "method",
+          "name": "hasModel",
+          "line": 13282,
+          "signature": "get hasModel() {"
+        }
+      ]
+    },
+    {
+      "file": "src/engine/intake.ts",
+      "start": 13288,
+      "end": 14372,
+      "lines": 1085,
+      "symbols": [
+        {
+          "kind": "function",
+          "name": "quoteIdent",
+          "line": 13451,
+          "signature": "function quoteIdent(name) {"
+        },
+        {
+          "kind": "function",
+          "name": "intakeFormatOf",
+          "line": 13455,
+          "signature": "function intakeFormatOf(path) {"
+        },
+        {
+          "kind": "function",
+          "name": "intakeHome",
+          "line": 13475,
+          "signature": "function intakeHome(config) {"
+        },
+        {
+          "kind": "function",
+          "name": "intakePluginFor",
+          "line": 13484,
+          "signature": "function intakePluginFor(path) {"
+        },
+        {
+          "kind": "function",
+          "name": "intakeLabel",
+          "line": 13490,
+          "signature": "function intakeLabel(entry) {"
+        },
+        {
+          "kind": "function",
+          "name": "intakeFingerprint",
+          "line": 13494,
+          "signature": "function intakeFingerprint(entry) {"
+        },
+        {
+          "kind": "function",
+          "name": "intakeMeta",
+          "line": 13498,
+          "signature": "function intakeMeta(store, key, fallback) {"
+        },
+        {
+          "kind": "function",
+          "name": "pendingIntake",
+          "line": 13518,
+          "signature": "function pendingIntake(store) {"
+        },
+        {
+          "kind": "function",
+          "name": "intakeTables",
+          "line": 13533,
+          "signature": "function intakeTables(db) {"
+        },
+        {
+          "kind": "function",
+          "name": "readIntakeSqlite",
+          "line": 13577,
+          "signature": "function readIntakeSqlite(path, limit) {"
+        },
+        {
+          "kind": "function",
+          "name": "intakeTableRows",
+          "line": 13626,
+          "signature": "function intakeTableRows(db, table, where, limit) {"
+        },
+        {
+          "kind": "function",
+          "name": "intakeRecordsOf",
+          "line": 13635,
+          "signature": "function intakeRecordsOf(value) {"
+        },
+        {
+          "kind": "function",
+          "name": "intakeIsRecord",
+          "line": 13652,
+          "signature": "function intakeIsRecord(value) {"
+        },
+        {
+          "kind": "function",
+          "name": "readIntakeJson",
+          "line": 13662,
+          "signature": "function readIntakeJson(raw, limit, lines) {"
+        },
+        {
+          "kind": "function",
+          "name": "readIntakeLines",
+          "line": 13707,
+          "signature": "function readIntakeLines(raw, limit) {"
+        },
+        {
+          "kind": "function",
+          "name": "readIntakeSource",
+          "line": 13746,
+          "signature": "function readIntakeSource(entry, limit) {"
+        },
+        {
+          "kind": "function",
+          "name": "intakeTextOf",
+          "line": 13782,
+          "signature": "function intakeTextOf(raw) {"
+        },
+        {
+          "kind": "function",
+          "name": "intakeTagsOf",
+          "line": 13793,
+          "signature": "function intakeTagsOf(raw) {"
+        },
+        {
+          "kind": "function",
+          "name": "intakePinnedOf",
+          "line": 13810,
+          "signature": "function intakePinnedOf(raw) {"
+        },
+        {
+          "kind": "function",
+          "name": "intakeKindOf",
+          "line": 13820,
+          "signature": "function intakeKindOf(raw, text) {"
+        },
+        {
+          "kind": "function",
+          "name": "intakeTimeOf",
+          "line": 13830,
+          "signature": "function intakeTimeOf(raw, now) {"
+        },
+        {
+          "kind": "function",
+          "name": "intakeIdOf",
+          "line": 13846,
+          "signature": "function intakeIdOf(raw) {"
+        },
+        {
+          "kind": "function",
+          "name": "intakeRowRetired",
+          "line": 13866,
+          "signature": "function intakeRowRetired(raw) {"
+        },
+        {
+          "kind": "function",
+          "name": "normalizeIntakeRows",
+          "line": 13883,
+          "signature": "function normalizeIntakeRows(records, plugin, now) {"
+        },
+        {
+          "kind": "function",
+          "name": "scanIntake",
+          "line": 13936,
+          "signature": "function scanIntake(config) {"
+        },
+        {
+          "kind": "function",
+          "name": "planIntake",
+          "line": 14017,
+          "signature": "function planIntake(store, identityId, rows) {"
+        },
+        {
+          "kind": "function",
+          "name": "importedStability",
+          "line": 14079,
+          "signature": "function importedStability(config, ageDaysValue) {"
+        },
+        {
+          "kind": "function",
+          "name": "writeIntake",
+          "line": 14096,
+          "signature": "function writeIntake(deps, plan, plugin, now) {"
+        },
+        {
+          "kind": "function",
+          "name": "intakeSpread",
+          "line": 14162,
+          "signature": "function intakeSpread(list, pick) {"
+        },
+        {
+          "kind": "function",
+          "name": "intakeCallEstimate",
+          "line": 14171,
+          "signature": "function intakeCallEstimate(rows) {"
+        },
+        {
+          "kind": "function",
+          "name": "aliasBackfillPrompt",
+          "line": 14187,
+          "signature": "function aliasBackfillPrompt(items, locale, limit) {"
+        },
+        {
+          "kind": "function",
+          "name": "refreshIntake",
+          "line": 14220,
+          "signature": "function refreshIntake(config, store, options = {}) {"
+        },
+        {
+          "kind": "function",
+          "name": "recordImported",
+          "line": 14248,
+          "signature": "function recordImported(engine, entry, plan, now) {"
+        },
+        {
+          "kind": "function",
+          "name": "routeOf",
+          "line": 14262,
+          "signature": "function routeOf(engine, sessionId) {"
+        },
+        {
+          "kind": "function",
+          "name": "intakeStamp",
+          "line": 14272,
+          "signature": "function intakeStamp(ms, timezone) {"
+        },
+        {
+          "kind": "function",
+          "name": "intakeEntryLine",
+          "line": 14284,
+          "signature": "function intakeEntryLine(entry, index, timezone) {"
+        },
+        {
+          "kind": "function",
+          "name": "renderIntakeList",
+          "line": 14289,
+          "signature": "function renderIntakeList(entries, timezone) {"
+        },
+        {
+          "kind": "function",
+          "name": "renderIntakePreview",
+          "line": 14308,
+          "signature": "function renderIntakePreview(input) {"
+        },
+        {
+          "kind": "function",
+          "name": "renderIntakeDone",
+          "line": 14345,
+          "signature": "function renderIntakeDone(input) {"
+        },
+        {
+          "kind": "function",
+          "name": "renderAliasReport",
+          "line": 14360,
+          "signature": "function renderAliasReport(result) {"
+        }
+      ]
+    },
+    {
+      "file": "src/host.ts",
+      "start": 14373,
+      "end": 14483,
+      "lines": 111,
+      "symbols": [
+        {
+          "kind": "class",
+          "name": "LlmUnavailableError",
+          "line": 14375,
+          "signature": "var LlmUnavailableError = class extends Error {"
+        },
+        {
+          "kind": "function",
+          "name": "preferenceOf",
+          "line": 14381,
+          "signature": "function preferenceOf(config) {"
+        },
+        {
+          "kind": "function",
+          "name": "createLlmBridge",
+          "line": 14393,
+          "signature": "function createLlmBridge(ctx, config) {"
+        }
+      ]
+    },
+    {
+      "file": "src/tools.ts",
+      "start": 14484,
+      "end": 16134,
+      "lines": 1651,
+      "symbols": [
+        {
+          "kind": "function",
+          "name": "sessionOf",
+          "line": 14507,
+          "signature": "function sessionOf(exec) {"
+        },
+        {
+          "kind": "function",
+          "name": "actorOf",
+          "line": 14512,
+          "signature": "function actorOf(deps, exec) {"
+        },
+        {
+          "kind": "function",
+          "name": "requireMaster",
+          "line": 14519,
+          "signature": "function requireMaster(actor) {"
+        },
+        {
+          "kind": "function",
+          "name": "dateOf",
+          "line": 14522,
+          "signature": "function dateOf(deps, sessionId, at) {"
+        },
+        {
+          "kind": "function",
+          "name": "renameParameters",
+          "line": 14531,
+          "signature": "function renameParameters(parameters, prefix) {"
+        },
+        {
+          "kind": "function",
+          "name": "textTool",
+          "line": 14547,
+          "signature": "function textTool(options) {"
+        },
+        {
+          "kind": "function",
+          "name": "personaLine",
+          "line": 14564,
+          "signature": "function personaLine(zone) {"
+        },
+        {
+          "kind": "function",
+          "name": "buildTools",
+          "line": 14574,
+          "signature": "function buildTools(deps) {"
+        },
+        {
+          "kind": "function",
+          "name": "composeHandoff",
+          "line": 15414,
+          "signature": "function composeHandoff(deps, sessionId, actor) {"
+        },
+        {
+          "kind": "function",
+          "name": "runDemo",
+          "line": 15496,
+          "signature": "function runDemo(deps) {"
+        },
+        {
+          "kind": "function",
+          "name": "listEpisodes",
+          "line": 15596,
+          "signature": "function listEpisodes(deps, sessionId, actor, args) {"
+        },
+        {
+          "kind": "function",
+          "name": "humanSize",
+          "line": 15654,
+          "signature": "function humanSize(bytes) {"
+        },
+        {
+          "kind": "function",
+          "name": "diagnose",
+          "line": 15672,
+          "signature": "function diagnose(deps, sessionId) {"
+        },
+        {
+          "kind": "function",
+          "name": "registerTools",
+          "line": 16122,
+          "signature": "function registerTools(ctx, deps) {"
+        }
+      ]
+    },
+    {
+      "file": "src/index-layer.ts",
+      "start": 16135,
+      "end": 16619,
+      "lines": 485,
+      "symbols": [
+        {
+          "kind": "function",
+          "name": "parseRef",
+          "line": 16188,
+          "signature": "function parseRef(raw) {"
+        },
+        {
+          "kind": "function",
+          "name": "normalizeRef",
+          "line": 16220,
+          "signature": "function normalizeRef(parsed) {"
+        },
+        {
+          "kind": "function",
+          "name": "sizeHint",
+          "line": 16230,
+          "signature": "function sizeHint(chars) {"
+        },
+        {
+          "kind": "function",
+          "name": "safeCut",
+          "line": 16242,
+          "signature": "function safeCut(text, index) {"
+        },
+        {
+          "kind": "function",
+          "name": "sliceByTokens",
+          "line": 16252,
+          "signature": "function sliceByTokens(text, offset, budget) {"
+        },
+        {
+          "kind": "class",
+          "name": "HookIndex",
+          "line": 16278,
+          "signature": "class HookIndex {"
+        },
+        {
+          "kind": "method",
+          "name": "identityOf",
+          "line": 16291,
+          "signature": "identityOf(sessionId) {"
+        },
+        {
+          "kind": "method",
+          "name": "rebuild",
+          "line": 16296,
+          "signature": "rebuild(identityId) {"
+        },
+        {
+          "kind": "method",
+          "name": "render",
+          "line": 16409,
+          "signature": "render(identityId) {"
+        },
+        {
+          "kind": "method",
+          "name": "header",
+          "line": 16417,
+          "signature": "header() {"
+        },
+        {
+          "kind": "method",
+          "name": "refAlive",
+          "line": 16421,
+          "signature": "refAlive(key) {"
+        },
+        {
+          "kind": "method",
+          "name": "orphanDocs",
+          "line": 16444,
+          "signature": "orphanDocs(identityId) {"
+        },
+        {
+          "kind": "method",
+          "name": "gc",
+          "line": 16453,
+          "signature": "gc(identityId) {"
+        },
+        {
+          "kind": "method",
+          "name": "body",
+          "line": 16463,
+          "signature": "body(identityId, ref) {"
+        },
+        {
+          "kind": "method",
+          "name": "rangeText",
+          "line": 16547,
+          "signature": "rangeText(from, to) {"
+        },
+        {
+          "kind": "method",
+          "name": "pack",
+          "line": 16562,
+          "signature": "pack({ identityId, ref, title, text }) {"
+        },
+        {
+          "kind": "method",
+          "name": "noteAccess",
+          "line": 16588,
+          "signature": "noteAccess(identityId, ref) {"
+        },
+        {
+          "kind": "function",
+          "name": "expandFooter",
+          "line": 16593,
+          "signature": "function expandFooter(config, ref, offset, result) {"
+        },
+        {
+          "kind": "function",
+          "name": "renderIndexProtocol",
+          "line": 16604,
+          "signature": "function renderIndexProtocol(locale) {"
+        }
+      ]
+    },
+    {
+      "file": "src/index.ts",
+      "start": 16620,
+      "end": 17133,
+      "lines": 514,
+      "symbols": [
+        {
+          "kind": "function",
+          "name": "textOf",
+          "line": 16628,
+          "signature": "function textOf(content) {"
+        },
+        {
+          "kind": "function",
+          "name": "apply",
+          "line": 16638,
+          "signature": "function apply(ctx, config) {"
+        }
+      ]
+    }
+  ]
+}

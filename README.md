@@ -1159,6 +1159,14 @@ sqlite3 "$DSH_HOME/memory/loom.db" ".backup '$HOME/backup/loom-$(date +%F).db'"
 
 行号会漂，region 名不会。改代码的第一步永远是 `grep -n "//#region src/engine/xxx.ts" lib/index.js`。
 
+完整地图在仓库的 [`docs/CODE_MAP/00-索引.md`](https://github.com/lingou-shao/dsh-memory-loom/blob/main/docs/CODE_MAP/00-索引.md)：
+一棵三层目录，**功能域 → region → 小功能卡**，点名字直接跳到对应实现卡。骨架 `symbols.json`
+由 `bench-hmb/code-map-skeleton.mjs` 生成，语义卡逐函数写「怎么实现 + 坏了查哪」。
+改完跑 `node bench-hmb/code-map-skeleton.mjs --check`：行界漂移、符号改名、坏跳转都会退出码 1。
+摘要逐块补，没写的 region 直接按目录里的行界读源码，不要整文件塞给模型。
+
+下表是**最常改的 11 个 region** 的速查；完整的 24 个在上面那份索引里。
+
 | region | 职责 | 改这里之前先看 |
 |---|---|---|
 | `src/config.ts` | schemastery 校验 + 默认值唯一来源 | 注意 `toEngineConfig` 是显式白名单，加字段必须两处都加 |
@@ -1166,7 +1174,7 @@ sqlite3 "$DSH_HOME/memory/loom.db" ".backup '$HOME/backup/loom-$(date +%F).db'"
 | `src/engine/text.ts` | 分词、token 估算、相似度、摘抄比对、`FACT_MARKERS`、`slotOf` | 正则带 `$` 锚点会漏掉带原因从句的句子 |
 | `src/engine/store.ts` | 全部 SQL | 删除类操作要数表，不是数函数 |
 | `src/engine/decay.ts` | 衰减与时效 | 纯函数，改完直接可测 |
-| `src/engine/segment.ts` | 切段（时间/话题/情绪 + 微切） | 块粒度调大会让标题重回含糊 |
+| `src/engine/segment.ts` | 切段（时间/话题/情绪 + 微切） | 块粒度调大会让标题重回含糊；逐函数卡片见地图 |
 | `src/engine/consolidate.ts` | 抽取 → 判定 → 落库；`judgeAgainst` | 判定与写入路径必须共用一处 |
 | `src/engine/retrieval.ts` | 四路召回、打分、冲突检测、分页 | 通道入口条件要卡死，否则每轮都付代价 |
 | `src/engine/render.ts` | 分区渲染与预算 | `appendSection` 的 cap 是绝对位置 |
