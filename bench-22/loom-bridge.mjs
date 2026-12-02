@@ -38,6 +38,47 @@ import readline from 'node:readline';
 import { DatabaseSync, StatementSync } from 'node:sqlite';
 import { createLoom } from '../loom-e2e/harness.mjs';
 
+/* 自建临时目录：与 `loom_system.py` 同一套规则。
+ *
+ * 原来这里是 `fs.mkdtempSync(os.tmpdir() + 'loom22-')`，建完没人删——六天在
+ * `%LOCALAPPDATA%\Temp` 留了 215 个目录、72 GB。现在落在一个固定根下、每任务一个
+ * 子目录，**目录里的标记文件是清理的唯一凭据**：没有它、或 owner 不对，一律不删。
+ */
+const TMP_ROOT = process.env.LOOM_TMP_ROOT ?? path.join(os.tmpdir(), 'loom22-tasks');
+const TMP_KEEP = (process.env.LOOM_TMP_KEEP ?? '') !== '' && process.env.LOOM_TMP_KEEP !== '0';
+const TASK_MARKER = '.loom-task.json';
+const TASK_OWNER = 'dsh-memory-loom/bench-22';
+let ownsWorkDir = false;
+
+function makeTaskDir() {
+	fs.mkdirSync(TMP_ROOT, { recursive: true });
+	const stamp = new Date().toISOString().replace(/[-:]/g, '').slice(0, 14);
+	const dir = path.join(TMP_ROOT, `task-${stamp}-${process.pid}-${Math.random().toString(16).slice(2, 8)}`);
+	fs.mkdirSync(dir);
+	fs.writeFileSync(
+		path.join(dir, TASK_MARKER),
+		JSON.stringify({ owner: TASK_OWNER, created: new Date().toISOString(), pid: process.pid, argv: process.argv.slice(0, 2) }),
+	);
+	return dir;
+}
+
+function cleanupTaskDir(dir) {
+	let info;
+	try {
+		info = JSON.parse(fs.readFileSync(path.join(dir, TASK_MARKER), 'utf8'));
+	} catch {
+		return;
+	}
+	if (info.owner !== TASK_OWNER || TMP_KEEP) return;
+	try {
+		fs.rmSync(dir, { recursive: true, force: true });
+	} catch {}
+}
+
+process.on('exit', () => {
+	if (ownsWorkDir && workDir) cleanupTaskDir(workDir);
+});
+
 /* stdout 是协议，产品内部任何 console 输出都必须赶到 stderr，否则一个
  * `console.warn` 就能把一整行 JSON 撕成两半，Python 侧解析直接崩。 */
 const stdout = (obj) => process.stdout.write(`${JSON.stringify(obj)}\n`);
@@ -228,7 +269,11 @@ async function restore(token) {
 const ops = {
 	open(msg) {
 		dbPath = msg.db;
-		workDir = msg.workDir ?? fs.mkdtempSync(path.join(os.tmpdir(), 'loom22-'));
+		const nextDir = msg.workDir ?? makeTaskDir();
+		/* 换目录前先把上一个自己建的收掉，避免「open 两次」漏一个。 */
+		if (ownsWorkDir && workDir && workDir !== nextDir) cleanupTaskDir(workDir);
+		ownsWorkDir = msg.workDir === undefined;
+		workDir = nextDir;
 		fs.mkdirSync(workDir, { recursive: true });
 		fs.mkdirSync(path.dirname(dbPath), { recursive: true });
 		/* 库可能已经有内容（重开一份旧库做复算）。轮次计数从库里接上，
@@ -309,10 +354,15 @@ const ops = {
 	 * 映射必须回库算，不能拿行号直接当轮次：一轮两行（用户、助手），行号大约是
 	 * 轮次的两倍，直接比会放过一半的越界（`surface-21.mjs` 第一版就是这么错的）。
 	 *
-	 * **不读 `l0.turn` 列**：回退走的是「整库快照 → 重建实例」，产品内部的轮次
-	 * 计数器会从 1 重新开始，而库里已有的 1..N 还在——那一列在回退后就不再等于
-	 * 真实轮次了。这里改成「本行之前有多少条用户消息」，它只取决于行本身，
-	 * 与实例重建无关，回退多少次都一样。
+	 * **读的就是 `l0.turn` 列**。早先这里用的是「本行之前有多少条用户消息」，
+	 * 理由是回退走「整库快照 → 重建实例」时产品内部的轮次计数器会从 1 重新数，
+	 * 库里已有的 1..N 就不再等于真实轮次。那个理由现在已经不成立：
+	 * `createLoom({ startTurns })` 会把计数器按会话接上（`loom-e2e/harness.mjs`），
+	 * 桥的 `open`（按 `MAX(turn) GROUP BY session_id` 取种子）与 `restore`
+	 * （用快照里的 `fedOf`）两处都传了它，所以重建之后 `l0.turn` 仍等于真实轮次。
+	 *
+	 * 别照旧说法把这条查询换回相关子查询：那是 O(区间 × 全表)，一个覆盖 3000 行的
+	 * `#L` 指针实测跑 **145 秒**（2026-11-12 自然榜第 24 题）。
 	 */
 	usedTurns(msg) {
 		const db = new DatabaseSync(dbPath, { readOnly: true });
@@ -395,25 +445,61 @@ const ops = {
 	 * 注入块里的一行文字 → 它来自哪些 l0 行。
 	 *
 	 * 常驻块是**没有引用标记的纯文本**（`- [09-01 · 事实] 我养了只猫`），但它的
-	 * 每一行都躺在 `facts.text` 或 `events.title/summary` 里，而这两张表都记着
-	 * 来源区间（`source_ids` / `l0_from..l0_to`）。检索行（`memory_search`）
-	 * 自己带 `#L`，只有块需要这样反查一次。
+	 * 每一行都躺在 `facts.text`、`events.title/summary` 或 `preferences.text` 里，
+	 * 这三张表都记着来源（`source_ids` / `l0_from..l0_to` / `source_l0`）。
+	 * 检索行（`memory_search`）自己带 `#L`，只有块需要这样反查一次。
 	 *
 	 * 查不到就跳过，不做模糊猜测：漏报只是让诊断偏低，错报会让评测判泄漏。
 	 */
 	sources(msg) {
 		const db = new DatabaseSync(dbPath, { readOnly: true });
 		try {
-			const who = (db.prepare('SELECT identity_id FROM events LIMIT 1').get() ?? {}).identity_id ?? 'master';
+			/* 身份必须由**本请求的会话**决定，不能从 `events` 里抓一行猜。
+			 *
+			 * 旧写法是 `SELECT identity_id FROM events LIMIT 1`：没有 `ORDER BY`，取到哪行
+			 * 由索引决定（实测走 `events_identity` 覆盖索引，恒取 `identity_id` 字典序最小的
+			 * 那个）。多身份库里这就成了「当前会话是谁」与「查询用哪个身份」无关——反向补充
+			 * 了 `ORDER BY` 也只让错得稳定，不会让它对。
+			 *
+			 * 而上游**已经把 `sid` 发过来了**（`bench-22/loom_system.py:702`
+			 * `rpc("sources", sid=self.sid, …)`，`rpc()` 把 `**kw` 直接并入 payload），
+			 * 只是这里没读。所以按会话查 `sessions` 即可，`sessions.session_id` 是主键。
+			 * 查不到（会话未绑定 / 无 sid）回退 `master`，与产品「未绑会话归 master」一致。
+			 */
+			const sessionRow = db.prepare('SELECT identity_id FROM sessions WHERE session_id = ?').get(String(msg.sid ?? ''));
+			const who = (sessionRow ?? {}).identity_id ?? 'master';
 			const byFact = db.prepare(
 				'SELECT source_ids FROM facts WHERE identity_id = ? AND (instr(text, ?) > 0 OR instr(?, text) > 0) LIMIT 1',
 			);
 			const byEvent = db.prepare(
 				'SELECT l0_from, l0_to FROM events WHERE identity_id = ? AND (instr(title, ?) > 0 OR instr(?, title) > 0) LIMIT 1',
 			);
+			/* 偏好只活在 `preferences` 表里：产品的写入路径命中 instruction/preference 就
+			 * `insertPreference` 并直接 return，不写 `facts`（`lib/index.js:7789-7796`）。
+			 * 只查 facts/events 的话，常驻块里那行偏好永远查不到来源——块里明明印着它，
+			 * `used_turns` 却少记一轮。
+			 *
+			 * **必须精确相等**，不能照抄上面 facts 的双向子串：偏好都是短句，
+			 * 「不吃香菜」与「不吃香菜叶」互相包含，子串匹配会互相污染来源。
+			 * 排序与产品的 `recentPreferences` 一致（`created_at DESC, id DESC`），
+			 * 同文本多条时取块里实际会渲染的那条。
+			 */
+			const byPref = db.prepare(
+				'SELECT source_l0 FROM preferences WHERE identity_id = ? AND active = 1 AND text = ? ORDER BY created_at DESC, id DESC LIMIT 1',
+			);
+			/* 块里的偏好行在 `content_lines` 里被 `LINE_NOTE` 剥过行尾括号，
+			 * 而偏好原文可以自己就以括号结尾（「我不吃香菜（闻到就难受）」）。
+			 * 剥过的正文与 `preferences.text` 不等 → 精确匹配落空 → 漏记。
+			 * 上游因此把同一批行的**未剥版本**逐行对齐地一并送来（`rawLines`）；
+			 * 偏好先按未剥原文查，查不到再退回剥过的正文（真存在渲染注记时）。
+			 * facts/events 不吃这一份：它们的清理语义不归这个改动管。
+			 */
 			const spans = [];
-			for (const raw of msg.lines ?? []) {
-				const line = String(raw).trim();
+			const lines = msg.lines ?? [];
+			const rawLines = msg.rawLines ?? [];
+			for (let i = 0; i < lines.length; i += 1) {
+				const line = String(lines[i]).trim();
+				const verbatim = i < rawLines.length ? String(rawLines[i]).trim() : line;
 				if (line.length < 4) continue;
 				const fact = byFact.get(who, line, line);
 				if (fact !== undefined) {
@@ -424,6 +510,23 @@ const ops = {
 					} catch {
 						// 坏 JSON：当没找到，继续看事件表
 					}
+				}
+				/* `source_l0` 可以是 NULL——`memory_write` 与导入这两条路径就是这么写的
+				 * （`lib/index.js:12863` / `14105`）。没有来源就不记，绝不拿相邻轮次顶替：
+				 * 错记比漏记更糟，它会把「没端出来」算成「端出来了」。
+				 *
+				 * 命中偏好就**到此为止**，不许落到下面的 events 分支：events 用的是双向
+				 * 子串（`instr(title, ?) > 0 OR instr(?, title) > 0`），而一条偏好原话
+				 * 往往是某个对话事件标题的一截，回退过去就会把那个事件的
+				 * `l0_from..l0_to` 记成这条偏好的来源。偏好自己的来源列说了算，
+				 * NULL 就是「没有来源」，不是「换张表再猜一次」。
+				 */
+				const pref = byPref.get(who, verbatim) ?? (verbatim === line ? undefined : byPref.get(who, line));
+				if (pref !== undefined) {
+					if (pref.source_l0 !== null) {
+						spans.push([Number(pref.source_l0), Number(pref.source_l0)]);
+					}
+					continue;
 				}
 				const event = byEvent.get(who, line, line);
 				if (event !== undefined) spans.push([Number(event.l0_from), Number(event.l0_to)]);
