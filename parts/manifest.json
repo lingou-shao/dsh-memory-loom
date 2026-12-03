@@ -1,0 +1,130 @@
+{
+	"format": "jsfrag-v1",
+	"note": "lib/index.js 由这些片段按顺序拼接而成。片段是共享顶层作用域的代码片段，不是 ESM 模块：没有 import/export，顺序不可调换。改代码请改片段，再跑 node .github/scripts/assemble-bundle.mjs。",
+	"eol": "crlf",
+	"trailingNewline": false,
+	"header": "parts/_header.jsfrag",
+	"footer": "parts/_footer.jsfrag",
+	"parts": [
+		{
+			"src": "src/engine/time.ts",
+			"file": "parts/engine/time.jsfrag",
+			"lines": 576
+		},
+		{
+			"src": "src/engine/types.ts",
+			"file": "parts/engine/types.jsfrag",
+			"lines": 448
+		},
+		{
+			"src": "src/config.ts",
+			"file": "parts/config.jsfrag",
+			"lines": 299
+		},
+		{
+			"src": "src/engine/db.ts",
+			"file": "parts/engine/db.jsfrag",
+			"lines": 626
+		},
+		{
+			"src": "src/engine/text.ts",
+			"file": "parts/engine/text.jsfrag",
+			"lines": 1554
+		},
+		{
+			"src": "src/engine/store.ts",
+			"file": "parts/engine/store.jsfrag",
+			"lines": 2202
+		},
+		{
+			"src": "src/engine/decay.ts",
+			"file": "parts/engine/decay.jsfrag",
+			"lines": 68
+		},
+		{
+			"src": "src/engine/domain.ts",
+			"file": "parts/engine/domain.jsfrag",
+			"lines": 304
+		},
+		{
+			"src": "src/engine/salience.ts",
+			"file": "parts/engine/salience.jsfrag",
+			"lines": 190
+		},
+		{
+			"src": "src/engine/segment.ts",
+			"file": "parts/engine/segment.jsfrag",
+			"lines": 221
+		},
+		{
+			"src": "src/engine/consolidate.ts",
+			"file": "parts/engine/consolidate.jsfrag",
+			"lines": 2478
+		},
+		{
+			"src": "src/engine/roles.ts",
+			"file": "parts/engine/roles.jsfrag",
+			"lines": 196
+		},
+		{
+			"src": "src/engine/maintenance.ts",
+			"file": "parts/engine/maintenance.jsfrag",
+			"lines": 168
+		},
+		{
+			"src": "src/engine/backup.ts",
+			"file": "parts/engine/backup.jsfrag",
+			"lines": 78
+		},
+		{
+			"src": "src/engine/render.ts",
+			"file": "parts/engine/render.jsfrag",
+			"lines": 1657
+		},
+		{
+			"src": "src/engine/retrieval.ts",
+			"file": "parts/engine/retrieval.jsfrag",
+			"lines": 922
+		},
+		{
+			"src": "src/engine/persona.ts",
+			"file": "parts/engine/persona.jsfrag",
+			"lines": 175
+		},
+		{
+			"src": "src/engine/diary-mirror.ts",
+			"file": "parts/engine/diary-mirror.jsfrag",
+			"lines": 58
+		},
+		{
+			"src": "src/engine/index.ts",
+			"file": "parts/engine/index.jsfrag",
+			"lines": 1775
+		},
+		{
+			"src": "src/engine/intake.ts",
+			"file": "parts/engine/intake.jsfrag",
+			"lines": 1120
+		},
+		{
+			"src": "src/host.ts",
+			"file": "parts/host.jsfrag",
+			"lines": 109
+		},
+		{
+			"src": "src/tools.ts",
+			"file": "parts/tools.jsfrag",
+			"lines": 1722
+		},
+		{
+			"src": "src/index-layer.ts",
+			"file": "parts/index-layer.jsfrag",
+			"lines": 483
+		},
+		{
+			"src": "src/index.ts",
+			"file": "parts/index.jsfrag",
+			"lines": 512
+		}
+	]
+}

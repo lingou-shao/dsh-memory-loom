@@ -1,0 +1,11 @@
+# 片段以 LF 存储、以 LF 检出：拼装脚本按 \n 切行，CRLF 的片段会被切成带 \r 的行，
+# 拼出来的产物多一层 \r，--check 报一堆看不出原因的差异。
+parts/**/*.jsfrag  text eol=lf
+
+# 产物用 CRLF 是拼装契约的一部分（见 parts/manifest.json 的 eol 字段）。
+# 固定成 crlf 而不是 text=auto：Linux CI 上必须拿到 CRLF，否则 --check 会拿
+# LF 去比 CRLF，报一个「本机绿、CI 红」的假问题。
+lib/index.js       text eol=crlf
+
+# 产物：GitHub 上折叠 diff，review 请对片段（parts/）提意见
+lib/index.js       linguist-generated=true

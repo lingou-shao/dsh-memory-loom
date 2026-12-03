@@ -65,6 +65,8 @@
   },
   "scripts": {
     "test": "node test/selftest.mjs",
-    "selftest": "node test/selftest.mjs"
+    "selftest": "node test/selftest.mjs",
+    "assemble": "node .github/scripts/assemble-bundle.mjs",
+    "assemble:check": "node .github/scripts/assemble-bundle.mjs --check"
   }
 }

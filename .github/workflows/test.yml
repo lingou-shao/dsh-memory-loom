@@ -30,6 +30,12 @@ jobs:
           node-version: ${{ matrix.node }}
           # 仓库里没有 lockfile，setup-node 的 npm 缓存会因找不到 lock 直接失败，所以不启用
 
+      - name: 产物与片段一致
+        # lib/index.js 由 parts/ 拼接而成（见 parts/manifest.json）。直接改产物能跑通
+        # 所有测试，但下次拼装会被静默覆盖——这类改动只有在这里才会现形。
+        # 放在装依赖之前：只需要 node，先失败省一分钟，也避免「测试全绿所以没问题」的错觉。
+        run: node .github/scripts/assemble-bundle.mjs --check
+
       - name: 安装依赖
         # peerDependencies 里的 @deepseek-ai/dsh-tools 由 npm 7+ 自动带上；
         # 干净机器上这一句是唯一需要联网的步骤，约 20 秒

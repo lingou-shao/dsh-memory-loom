@@ -1,0 +1,196 @@
+const DAY_MS$1 = 864e5;
+/**
+* The identity a session speaks for, creating the session binding on first use.
+* @param store - the store.
+* @param sessionId - harness session id.
+* @param now - clock.
+* @param timezone - the client's zone, when known.
+* @returns the identity bound to the session.
+*/
+function identityForSession(store, sessionId, now, timezone = null) {
+	const session = store.getSession(sessionId);
+	if (session !== void 0) return store.getIdentity(session.identityId) ?? store.getIdentity("master");
+	store.upsertSession(sessionId, "master", now, timezone);
+	return store.getIdentity("master");
+}
+/**
+* Record a self-claimed identity (Q61). Approval is the master's decision
+* only; until then the claimant stays an unidentified visitor.
+* @returns the claim id.
+*/
+function claimIdentity(input) {
+	const { store, now, sessionId, claimant, displayName } = input;
+	const id = store.insertClaim({
+		claimantSession: sessionId,
+		claimantIdentity: claimant.id,
+		claimedIdentity: null,
+		displayName,
+		platform: input.platform ?? null,
+		platformUserId: input.platformUserId ?? null,
+		evidence: input.evidence ?? "",
+		now
+	});
+	store.upsertIdentity({
+		...claimant,
+		status: "pending_review",
+		metadata: {
+			...claimant.metadata,
+			claimedName: displayName
+		}
+	});
+	store.audit(claimant.id, "identity.claim", "identity_claim", String(id), { displayName }, now);
+	return id;
+}
+/**
+* Merge `from` into `to`: every layer moves to the surviving identity.
+* @returns counts of moved rows.
+*/
+function mergeIdentities(store, fromId, toId, now) {
+	const db = store.db;
+	const l0 = db.prepare("UPDATE l0 SET identity_id = ? WHERE identity_id = ? RETURNING id").all(toId, fromId);
+	const facts = db.prepare("UPDATE facts SET identity_id = ? WHERE identity_id = ? RETURNING id").all(toId, fromId);
+	const events = db.prepare("UPDATE events SET identity_id = ? WHERE identity_id = ? RETURNING id").all(toId, fromId);
+	db.prepare("UPDATE sessions SET identity_id = ? WHERE identity_id = ?").run(toId, fromId);
+	db.prepare("UPDATE diary SET identity_id = ? WHERE identity_id = ?").run(toId, fromId);
+	db.prepare("UPDATE OR IGNORE persona_overlays SET identity_id = ? WHERE identity_id = ?").run(toId, fromId);
+	const source = store.getIdentity(fromId);
+	if (source !== void 0) store.upsertIdentity({
+		...source,
+		status: "merged",
+		mergedInto: toId,
+		purgeAt: null
+	});
+	store.audit("master", "identity.merge", "identity", fromId, { into: toId }, now);
+	return {
+		l0: l0.length,
+		facts: facts.length,
+		events: events.length
+	};
+}
+/**
+* Apply the master's verdict to a pending claim (Q61).
+* @param approve - true merges the claimant into the named friend, or promotes
+* the claimant when no such friend exists; false discards the claim.
+*/
+function reviewClaim(input) {
+	const { store, now, claimId } = input;
+	const claim = store.claims().find((item) => item.id === claimId);
+	if (claim === void 0 || claim.status !== "pending") return { status: "rejected" };
+	store.reviewClaim(claimId, input.approve, input.note ?? "", now);
+	const claimant = store.getIdentity(claim.claimantIdentity);
+	if (claimant === void 0) return { status: input.approve ? "approved" : "rejected" };
+	if (!input.approve) {
+		store.upsertIdentity({
+			...claimant,
+			status: "active"
+		});
+		store.audit("master", "identity.claim.reject", "identity", claimant.id, {}, now);
+		return { status: "rejected" };
+	}
+	const existing = store.listIdentities().find((item) => item.role === "friend" && item.name === claim.displayName && item.status === "active");
+	if (existing !== void 0) {
+		mergeIdentities(store, claimant.id, existing.id, now);
+		return {
+			status: "approved",
+			identityId: existing.id
+		};
+	}
+	const promoted = {
+		...claimant,
+		name: claim.displayName,
+		role: "friend",
+		status: "active",
+		purgeAt: null
+	};
+	store.upsertIdentity(promoted);
+	store.audit("master", "identity.claim.approve", "identity", claimant.id, { name: claim.displayName }, now);
+	return {
+		status: "approved",
+		identityId: claimant.id
+	};
+}
+/**
+* Schedule or perform deletion (Q20/Q43/Q62).
+*
+* - A visitor's request is immediate: raw turns and facts are removed, the
+*   impression of them stays.
+* - A friend's request is reversible for the configured grace period: facts
+*   become `pending_delete`, raw turns get a purge deadline, and both are
+*   hard-deleted when the deadline passes.
+* @param actor - who asked; the master may erase a visitor instantly.
+* @returns what was scheduled or deleted.
+*/
+function requestDeletion(input) {
+	const { store, config, identity, actor, now } = input;
+	if (identity.role === "visitor") {
+		const l0 = store.deleteL0ForIdentity(identity.id);
+		const facts$1 = input.keepFacts === true ? markVisitorFacts(store, identity.id, now) : store.deleteFactsForIdentity(identity.id);
+		const rest = store.purgeIdentityLayers(identity.id);
+		store.audit(actor, "identity.erase", "identity", identity.id, {
+			mode: "immediate",
+			l0,
+			facts: facts$1,
+			...rest
+		}, now);
+		return {
+			mode: "immediate",
+			l0,
+			facts: facts$1,
+			...rest
+		};
+	}
+	const deadline = now + config.roles.pendingDeleteDays * DAY_MS$1;
+	const facts = store.factsForIdentity(identity.id, 1e4);
+	for (const fact of facts) store.updateFactState(fact.id, {
+		status: "pending_delete",
+		weight: 0,
+		updatedAt: now
+	});
+	store.db.prepare("UPDATE l0 SET purge_at = ? WHERE identity_id = ?").run(deadline, identity.id);
+	store.upsertIdentity({
+		...identity,
+		metadata: {
+			...identity.metadata,
+			deletionScheduledAt: now,
+			deletionDeadline: deadline
+		}
+	});
+	store.audit(actor, "identity.delete.schedule", "identity", identity.id, { deadline }, now);
+	return {
+		mode: "grace",
+		l0: 0,
+		facts: facts.length
+	};
+}
+/** Mark a visitor's facts as retained-but-dimmed instead of deleting them (Q20). */
+function markVisitorFacts(store, identityId, now) {
+	let count = 0;
+	for (const fact of store.factsForIdentity(identityId, 1e4)) {
+		store.updateFactState(fact.id, {
+			weight: Math.min(fact.weight, .4),
+			updatedAt: now,
+			evidence: {
+				...fact.evidence,
+				fromVisitor: true
+			}
+		});
+		count++;
+	}
+	return count;
+}
+/**
+* Whether `actor` may read across identities (Q21): the master only.
+*/
+function canCrossQuery(actor) {
+	return actor.role === "master";
+}
+/**
+* Whether a cross-identity fact may be shown to the master. A visitor's facts
+* default to sensitive and need `evidence.public === true` (Q21).
+*/
+function isVisibleCrossIdentity(role, fact) {
+	if (role !== "visitor") return true;
+	if (!fact.fromVisitor) return true;
+	return fact.evidence["public"] === true;
+}
+
