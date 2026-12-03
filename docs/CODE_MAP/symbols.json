@@ -1405,1807 +1405,1819 @@
     {
       "file": "src/engine/arc02.ts",
       "start": 6542,
-      "end": 7436,
-      "lines": 895,
+      "end": 7509,
+      "lines": 968,
       "symbols": [
         {
           "kind": "function",
+          "name": "arc02IsCheckpoint",
+          "line": 6599,
+          "signature": "function arc02IsCheckpoint(event) {"
+        },
+        {
+          "kind": "function",
+          "name": "arc02IsCheckpointSource",
+          "line": 6608,
+          "signature": "function arc02IsCheckpointSource(source) {"
+        },
+        {
+          "kind": "function",
           "name": "arc02StateOf",
-          "line": 6590,
+          "line": 6624,
           "signature": "function arc02StateOf(ctx) {"
         },
         {
           "kind": "function",
           "name": "arc02Describe",
-          "line": 6614,
+          "line": 6648,
           "signature": "function arc02Describe(ctx, record) {"
         },
         {
           "kind": "function",
           "name": "arc02SetState",
-          "line": 6644,
+          "line": 6678,
           "signature": "function arc02SetState(record, state, occupant, reason) {"
         },
         {
           "kind": "function",
           "name": "arc02Scan",
-          "line": 6659,
+          "line": 6693,
           "signature": "function arc02Scan(session) {"
         },
         {
           "kind": "function",
           "name": "arc02ToolDelta",
-          "line": 6690,
+          "line": 6724,
           "signature": "function arc02ToolDelta(event) {"
         },
         {
           "kind": "function",
           "name": "arc02BalanceBefore",
-          "line": 6703,
+          "line": 6737,
           "signature": "function arc02BalanceBefore(session, nodes, upto) {"
         },
         {
           "kind": "function",
           "name": "arc02Nodes",
-          "line": 6715,
+          "line": 6749,
           "signature": "function arc02Nodes(session) {"
         },
         {
           "kind": "function",
           "name": "arc02Rendered",
-          "line": 6728,
+          "line": 6762,
           "signature": "function arc02Rendered(type, data) {"
         },
         {
           "kind": "function",
           "name": "arc02Plan",
-          "line": 6767,
+          "line": 6807,
           "signature": "function arc02Plan(session, store, config, now) {"
         },
         {
           "kind": "function",
           "name": "arc02Digest",
-          "line": 6935,
+          "line": 6998,
           "signature": "function arc02Digest(db, plan) {"
         },
         {
           "kind": "function",
           "name": "arc02PointerText",
-          "line": 6949,
+          "line": 7012,
           "signature": "function arc02PointerText(refId, plan) {"
         },
         {
           "kind": "function",
           "name": "arc02PointerMessage",
-          "line": 6953,
+          "line": 7016,
           "signature": "function arc02PointerMessage(text, compactionId) {"
         },
         {
           "kind": "function",
           "name": "arc02Unload",
-          "line": 6979,
+          "line": 7042,
           "signature": "function arc02Unload(session, store, config, plan, now, turn) {"
         },
         {
           "kind": "function",
           "name": "arc02Body",
-          "line": 7095,
+          "line": 7158,
           "signature": "function arc02Body(store, identityId, ref) {"
         },
         {
           "kind": "function",
           "name": "arc02RefStats",
-          "line": 7163,
+          "line": 7236,
           "signature": "function arc02RefStats(store) {"
         },
         {
           "kind": "function",
           "name": "arc02InvalidateStaleRefs",
-          "line": 7187,
+          "line": 7260,
           "signature": "function arc02InvalidateStaleRefs(db) {"
         },
         {
           "kind": "function",
           "name": "arc02ReasonText",
-          "line": 7199,
+          "line": 7272,
           "signature": "function arc02ReasonText(reason) {"
         },
         {
           "kind": "function",
           "name": "arc02Live",
-          "line": 7218,
+          "line": 7291,
           "signature": "function arc02Live(record) {"
         },
         {
           "kind": "function",
           "name": "arc02Report",
-          "line": 7227,
+          "line": 7300,
           "signature": "function arc02Report(store, config, record) {"
         },
         {
           "kind": "function",
           "name": "arc02Backend",
-          "line": 7288,
+          "line": 7361,
           "signature": "function arc02Backend(engine, config, logger, record) {"
         },
         {
           "kind": "function",
           "name": "arc02Register",
-          "line": 7362,
+          "line": 7435,
           "signature": "function arc02Register(ctx, deps, logger) {"
         }
       ]
     },
     {
       "file": "src/engine/decay.ts",
-      "start": 7437,
-      "end": 7506,
+      "start": 7510,
+      "end": 7579,
       "lines": 70,
       "symbols": [
         {
           "kind": "function",
           "name": "strength",
-          "line": 7443,
+          "line": 7516,
           "signature": "function strength({ base, stability, ageDays: ageDays$1, d }) {"
         },
         {
           "kind": "function",
           "name": "boostedStability",
-          "line": 7456,
+          "line": 7529,
           "signature": "function boostedStability(stability, boost, sMax) {"
         },
         {
           "kind": "function",
           "name": "expiryFactor",
-          "line": 7470,
+          "line": 7543,
           "signature": "function expiryFactor(daysSinceExpiry, halfLifeDays, floor) {"
         },
         {
           "kind": "function",
           "name": "baseFromSalience",
-          "line": 7481,
+          "line": 7554,
           "signature": "function baseFromSalience(salience) {"
         },
         {
           "kind": "function",
           "name": "finalScore",
-          "line": 7492,
+          "line": 7565,
           "signature": "function finalScore(parts) {"
         },
         {
           "kind": "function",
           "name": "clamp01",
-          "line": 7497,
+          "line": 7570,
           "signature": "function clamp01(value) {"
         },
         {
           "kind": "function",
           "name": "ageDays",
-          "line": 7502,
+          "line": 7575,
           "signature": "function ageDays(now, since) {"
         }
       ]
     },
     {
       "file": "src/engine/domain.ts",
-      "start": 7507,
-      "end": 7812,
+      "start": 7580,
+      "end": 7885,
       "lines": 306,
       "symbols": [
         {
           "kind": "function",
           "name": "detectDomain",
-          "line": 7782,
+          "line": 7855,
           "signature": "function detectDomain(text) {"
         }
       ]
     },
     {
       "file": "src/engine/salience.ts",
-      "start": 7813,
-      "end": 8004,
+      "start": 7886,
+      "end": 8077,
       "lines": 192,
       "symbols": [
         {
           "kind": "function",
           "name": "countHits",
-          "line": 7927,
+          "line": 8000,
           "signature": "function countHits(text, phrases) {"
         },
         {
           "kind": "function",
           "name": "readEmotion",
-          "line": 7945,
+          "line": 8018,
           "signature": "function readEmotion(text) {"
         },
         {
           "kind": "function",
           "name": "blendEmotion",
-          "line": 7994,
+          "line": 8067,
           "signature": "function blendEmotion(rule, model) {"
         }
       ]
     },
     {
       "file": "src/engine/segment.ts",
-      "start": 8005,
-      "end": 8227,
+      "start": 8078,
+      "end": 8300,
       "lines": 223,
       "symbols": [
         {
           "kind": "function",
           "name": "median",
-          "line": 8007,
+          "line": 8080,
           "signature": "function median(values) {"
         },
         {
           "kind": "function",
           "name": "dynamicBound",
-          "line": 8019,
+          "line": 8092,
           "signature": "function dynamicBound(context, config) {"
         },
         {
           "kind": "function",
           "name": "makeSegment",
-          "line": 8032,
+          "line": 8105,
           "signature": "function makeSegment(units, fromIndex, toIndex, reason, secondary) {"
         },
         {
           "kind": "function",
           "name": "coherence",
-          "line": 8075,
+          "line": 8148,
           "signature": "function coherence(left, right) {"
         },
         {
           "kind": "function",
           "name": "arc",
-          "line": 8079,
+          "line": 8152,
           "signature": "function arc(left, right) {"
         },
         {
           "kind": "function",
           "name": "mergePair",
-          "line": 8083,
+          "line": 8156,
           "signature": "function mergePair(units, left, right) {"
         },
         {
           "kind": "function",
           "name": "segmentTurns",
-          "line": 8099,
+          "line": 8172,
           "signature": "function segmentTurns(units, config, context = {}) {"
         }
       ]
     },
     {
       "file": "src/engine/consolidate.ts",
-      "start": 8228,
-      "end": 10707,
+      "start": 8301,
+      "end": 10780,
       "lines": 2480,
       "symbols": [
         {
           "kind": "function",
           "name": "withTimeout",
-          "line": 8230,
+          "line": 8303,
           "signature": "async function withTimeout(task, ms, outer) {"
         },
         {
           "kind": "function",
           "name": "parseJsonReply",
-          "line": 8243,
+          "line": 8316,
           "signature": "function parseJsonReply(text) {"
         },
         {
           "kind": "function",
           "name": "asNumber",
-          "line": 8255,
+          "line": 8328,
           "signature": "function asNumber(value, fallback) {"
         },
         {
           "kind": "function",
           "name": "parseOneObject",
-          "line": 8263,
+          "line": 8336,
           "signature": "function parseOneObject(text) {"
         },
         {
           "kind": "function",
           "name": "jsonObjectsIn",
-          "line": 8281,
+          "line": 8354,
           "signature": "function jsonObjectsIn(text) {"
         },
         {
           "kind": "function",
           "name": "parseJsonLines",
-          "line": 8332,
+          "line": 8405,
           "signature": "function parseJsonLines(text) {"
         },
         {
           "kind": "function",
           "name": "asString",
-          "line": 8349,
+          "line": 8422,
           "signature": "function asString(value) {"
         },
         {
           "kind": "function",
           "name": "parseKind",
-          "line": 8359,
+          "line": 8432,
           "signature": "function parseKind(value, text) {"
         },
         {
           "kind": "function",
           "name": "toTurnUnits",
-          "line": 8367,
+          "line": 8440,
           "signature": "function toTurnUnits(rows) {"
         },
         {
           "kind": "function",
           "name": "extractRules",
-          "line": 8445,
+          "line": 8518,
           "signature": "function extractRules(names, aliasCount, plural) {"
         },
         {
           "kind": "function",
           "name": "aliasShape",
-          "line": 8497,
+          "line": 8570,
           "signature": "function aliasShape(aliasCount) {"
         },
         {
           "kind": "function",
           "name": "extractShape",
-          "line": 8506,
+          "line": 8579,
           "signature": "function extractShape(aliasFields) {"
         },
         {
           "kind": "function",
           "name": "extractPrompt",
-          "line": 8509,
+          "line": 8582,
           "signature": "function extractPrompt(text, locale, names, aliasCount = 0) {"
         },
         {
           "kind": "function",
           "name": "extractBatchPrompt",
-          "line": 8544,
+          "line": 8617,
           "signature": "function extractBatchPrompt(texts, locale, names, aliasCount = 0) {"
         },
         {
           "kind": "function",
           "name": "judgePrompt",
-          "line": 8569,
+          "line": 8642,
           "signature": "function judgePrompt(candidates, neighbors) {"
         },
         {
           "kind": "function",
           "name": "stripOpener",
-          "line": 8599,
+          "line": 8672,
           "signature": "function stripOpener(text) {"
         },
         {
           "kind": "function",
           "name": "episodeTitle",
-          "line": 8626,
+          "line": 8699,
           "signature": "function episodeTitle(parts, fallback) {"
         },
         {
           "kind": "function",
           "name": "episodeSummary",
-          "line": 8649,
+          "line": 8722,
           "signature": "function episodeSummary(parts, fallback) {"
         },
         {
           "kind": "function",
           "name": "selfSlotAttrs",
-          "line": 8781,
+          "line": 8854,
           "signature": "function selfSlotAttrs(query) {"
         },
         {
           "kind": "function",
           "name": "kinSubjectsOf",
-          "line": 8828,
+          "line": 8901,
           "signature": "function kinSubjectsOf(text) {"
         },
         {
           "kind": "function",
           "name": "kinSlotAttrs",
-          "line": 8875,
+          "line": 8948,
           "signature": "function kinSlotAttrs(query) {"
         },
         {
           "kind": "function",
           "name": "kinSlotOf",
-          "line": 8892,
+          "line": 8965,
           "signature": "function kinSlotOf(text, anchor, distance) {"
         },
         {
           "kind": "function",
           "name": "slotField",
-          "line": 8967,
+          "line": 9040,
           "signature": "function slotField(raw, max, allowPronoun) {"
         },
         {
           "kind": "function",
           "name": "slotOf",
-          "line": 8978,
+          "line": 9051,
           "signature": "function slotOf(text) {"
         },
         {
           "kind": "function",
           "name": "slotFromModel",
-          "line": 9032,
+          "line": 9105,
           "signature": "function slotFromModel(record, text) {"
         },
         {
           "kind": "function",
           "name": "userTurnsOf",
-          "line": 9062,
+          "line": 9135,
           "signature": "function userTurnsOf(text) {"
         },
         {
           "kind": "function",
           "name": "personAlias",
-          "line": 9129,
+          "line": 9202,
           "signature": "function personAlias(clean, anchor, distance) {"
         },
         {
           "kind": "function",
           "name": "topicAnchor",
-          "line": 9143,
+          "line": 9216,
           "signature": "function topicAnchor(store, identityId, sessionId, beforeTurn) {"
         },
         {
           "kind": "function",
           "name": "conditionAliases",
-          "line": 9201,
+          "line": 9274,
           "signature": "function conditionAliases(text) {"
         },
         {
           "kind": "function",
           "name": "extractWithRules",
-          "line": 9220,
+          "line": 9293,
           "signature": "function extractWithRules(text, domain, locale, now = Date.now(), timeZone = \"UTC\", priorAnchor = null) {"
         },
         {
           "kind": "function",
           "name": "hasTemporal",
-          "line": 9371,
+          "line": 9444,
           "signature": "function hasTemporal(text, now, timeZone) {"
         },
         {
           "kind": "function",
           "name": "extractionFromJson",
-          "line": 9392,
+          "line": 9465,
           "signature": "function extractionFromJson(json, segment, text, aliasLimit, requireQuote) {"
         },
         {
           "kind": "function",
           "name": "extractWithModel",
-          "line": 9490,
+          "line": 9563,
           "signature": "async function extractWithModel(deps, text, identity, segment) {"
         },
         {
           "kind": "function",
           "name": "extractBatchWithModel",
-          "line": 9548,
+          "line": 9621,
           "signature": "async function extractBatchWithModel(deps, batch, identity) {"
         },
         {
           "kind": "function",
           "name": "findNeighbours",
-          "line": 9590,
+          "line": 9663,
           "signature": "function findNeighbours(store, identityId, candidates) {"
         },
         {
           "kind": "function",
           "name": "judgeWithRules",
-          "line": 9604,
+          "line": 9677,
           "signature": "function judgeWithRules(candidate, neighbours, segmentSalience) {"
         },
         {
           "kind": "function",
           "name": "numbersOf$1",
-          "line": 9643,
+          "line": 9716,
           "signature": "function numbersOf$1(text) {"
         },
         {
           "kind": "function",
           "name": "judgeWithModel",
-          "line": 9647,
+          "line": 9720,
           "signature": "async function judgeWithModel(deps, identity, candidates, neighbours, segmentSalience) {"
         },
         {
           "kind": "function",
           "name": "correctionMarker",
-          "line": 9687,
+          "line": 9760,
           "signature": "function correctionMarker(text) {"
         },
         {
           "kind": "function",
           "name": "numbersIn",
-          "line": 9712,
+          "line": 9785,
           "signature": "function numbersIn(text) {"
         },
         {
           "kind": "function",
           "name": "correctionFlip",
-          "line": 9742,
+          "line": 9815,
           "signature": "function correctionFlip(text) {"
         },
         {
           "kind": "function",
           "name": "sharedBigrams",
-          "line": 9753,
+          "line": 9826,
           "signature": "function sharedBigrams(a, b) {"
         },
         {
           "kind": "function",
           "name": "findRevisionTarget",
-          "line": 9780,
+          "line": 9853,
           "signature": "function findRevisionTarget(store, identityId, text, candidateText) {"
         },
         {
           "kind": "function",
           "name": "reconcileDue",
-          "line": 9855,
+          "line": 9928,
           "signature": "function reconcileDue(target, next, timeZone) {"
         },
         {
           "kind": "function",
           "name": "judgeAgainst",
-          "line": 9888,
+          "line": 9961,
           "signature": "function judgeAgainst(store, identityId, candidate, judgement, segmentL0) {"
         },
         {
           "kind": "function",
           "name": "applyCandidate",
-          "line": 9907,
+          "line": 9980,
           "signature": "function applyCandidate(input) {"
         },
         {
           "kind": "function",
           "name": "isUserSaid",
-          "line": 10191,
+          "line": 10264,
           "signature": "function isUserSaid(fact) {"
         },
         {
           "kind": "function",
           "name": "impressionGrounding",
-          "line": 10218,
+          "line": 10291,
           "signature": "function impressionGrounding(store, segment, impression) {"
         },
         {
           "kind": "function",
           "name": "seedImpression",
-          "line": 10223,
+          "line": 10296,
           "signature": "function seedImpression(store, identity, now) {"
         },
         {
           "kind": "function",
           "name": "narrativeEvidence",
-          "line": 10239,
+          "line": 10312,
           "signature": "function narrativeEvidence(store) {"
         },
         {
           "kind": "function",
           "name": "worseReason",
-          "line": 10275,
+          "line": 10348,
           "signature": "function worseReason(current, next) {"
         },
         {
           "kind": "function",
           "name": "dailyBudgetSpent",
-          "line": 10293,
+          "line": 10366,
           "signature": "function dailyBudgetSpent(deps, identityId) {"
         },
         {
           "kind": "function",
           "name": "consolidateSession",
-          "line": 10309,
+          "line": 10382,
           "signature": "async function consolidateSession(deps, sessionId, identity) {"
         },
         {
           "kind": "function",
           "name": "reviseNarrative",
-          "line": 10674,
+          "line": 10747,
           "signature": "async function reviseNarrative(deps, identity) {"
         }
       ]
     },
     {
       "file": "src/engine/roles.ts",
-      "start": 10708,
-      "end": 10920,
+      "start": 10781,
+      "end": 10993,
       "lines": 213,
       "symbols": [
         {
           "kind": "function",
           "name": "identityForSession",
-          "line": 10718,
+          "line": 10791,
           "signature": "function identityForSession(store, sessionId, now, timezone = null) {"
         },
         {
           "kind": "function",
           "name": "claimIdentity",
-          "line": 10729,
+          "line": 10802,
           "signature": "function claimIdentity(input) {"
         },
         {
           "kind": "function",
           "name": "mergeIdentities",
-          "line": 10756,
+          "line": 10829,
           "signature": "function mergeIdentities(store, fromId, toId, now) {"
         },
         {
           "kind": "function",
           "name": "reviewClaim",
-          "line": 10783,
+          "line": 10856,
           "signature": "function reviewClaim(input) {"
         },
         {
           "kind": "function",
           "name": "requestDeletion",
-          "line": 10831,
+          "line": 10904,
           "signature": "function requestDeletion(input) {"
         },
         {
           "kind": "function",
           "name": "markVisitorFacts",
-          "line": 10889,
+          "line": 10962,
           "signature": "function markVisitorFacts(store, identityId, now) {"
         },
         {
           "kind": "function",
           "name": "canCrossQuery",
-          "line": 10907,
+          "line": 10980,
           "signature": "function canCrossQuery(actor) {"
         },
         {
           "kind": "function",
           "name": "isVisibleCrossIdentity",
-          "line": 10914,
+          "line": 10987,
           "signature": "function isVisibleCrossIdentity(role, fact) {"
         }
       ]
     },
     {
       "file": "src/engine/maintenance.ts",
-      "start": 10921,
-      "end": 11090,
+      "start": 10994,
+      "end": 11163,
       "lines": 170,
       "symbols": [
         {
           "kind": "function",
           "name": "runMaintenance",
-          "line": 10930,
+          "line": 11003,
           "signature": "function runMaintenance(deps) {"
         },
         {
           "kind": "function",
           "name": "sweepDuplicates",
-          "line": 11058,
+          "line": 11131,
           "signature": "function sweepDuplicates(store, now) {"
         }
       ]
     },
     {
       "file": "src/engine/backup.ts",
-      "start": 11091,
-      "end": 11170,
+      "start": 11164,
+      "end": 11243,
       "lines": 80,
       "symbols": [
         {
           "kind": "function",
           "name": "backupDirFor",
-          "line": 11094,
+          "line": 11167,
           "signature": "function backupDirFor(dbPath, configured) {"
         },
         {
           "kind": "function",
           "name": "listSnapshots",
-          "line": 11099,
+          "line": 11172,
           "signature": "function listSnapshots(dir) {"
         },
         {
           "kind": "function",
           "name": "latestSnapshotMs",
-          "line": 11107,
+          "line": 11180,
           "signature": "function latestSnapshotMs(dir) {"
         },
         {
           "kind": "function",
           "name": "backupLastAt",
-          "line": 11120,
+          "line": 11193,
           "signature": "function backupLastAt(store) {"
         },
         {
           "kind": "function",
           "name": "pruneSnapshots",
-          "line": 11125,
+          "line": 11198,
           "signature": "function pruneSnapshots(dir, keep) {"
         },
         {
           "kind": "function",
           "name": "snapshotStore",
-          "line": 11150,
+          "line": 11223,
           "signature": "function snapshotStore(deps) {"
         }
       ]
     },
     {
       "file": "src/engine/render.ts",
-      "start": 11171,
-      "end": 12829,
+      "start": 11244,
+      "end": 12902,
       "lines": 1659,
       "symbols": [
         {
           "kind": "function",
           "name": "isPlanOutcome",
-          "line": 11347,
+          "line": 11420,
           "signature": "function isPlanOutcome(value) {"
         },
         {
           "kind": "function",
           "name": "toneNote",
-          "line": 11373,
+          "line": 11446,
           "signature": "function toneNote(valence, arousal, locale) {"
         },
         {
           "kind": "function",
           "name": "withTone",
-          "line": 11389,
+          "line": 11462,
           "signature": "function withTone(text, item, config, locale) {"
         },
         {
           "kind": "function",
           "name": "shortDate",
-          "line": 11395,
+          "line": 11468,
           "signature": "function shortDate(value, timezone, now, locale) {"
         },
         {
           "kind": "function",
           "name": "anchorRelativeTime",
-          "line": 11457,
+          "line": 11530,
           "signature": "function anchorRelativeTime(text, at, timezone, now, locale) {"
         },
         {
           "kind": "function",
           "name": "dueWindowHit",
-          "line": 11513,
+          "line": 11586,
           "signature": "function dueWindowHit(text, said, at, timeZone) {"
         },
         {
           "kind": "function",
           "name": "lunarDayNo",
-          "line": 11735,
+          "line": 11808,
           "signature": "function lunarDayNo(raw) {"
         },
         {
           "kind": "function",
           "name": "lunarTable",
-          "line": 11767,
+          "line": 11840,
           "signature": "function lunarTable(timeZone, day) {"
         },
         {
           "kind": "function",
           "name": "springLunar",
-          "line": 11827,
+          "line": 11900,
           "signature": "function springLunar(dayNo, day, timeZone) {"
         },
         {
           "kind": "function",
           "name": "lunarStarts",
-          "line": 11850,
+          "line": 11923,
           "signature": "function lunarStarts() {"
         },
         {
           "kind": "function",
           "name": "lunarFromTable",
-          "line": 11875,
+          "line": 11948,
           "signature": "function lunarFromTable(month, dayNo, dayOrd) {"
         },
         {
           "kind": "function",
           "name": "nextLunar",
-          "line": 11902,
+          "line": 11975,
           "signature": "function nextLunar(month, dayNo, day, timeZone) {"
         },
         {
           "kind": "function",
           "name": "solarTermList",
-          "line": 11947,
+          "line": 12020,
           "signature": "function solarTermList() {"
         },
         {
           "kind": "function",
           "name": "solarTermAt",
-          "line": 11973,
+          "line": 12046,
           "signature": "function solarTermAt(name, baseTs, day, timeZone) {"
         },
         {
           "kind": "function",
           "name": "festivalAt",
-          "line": 12000,
+          "line": 12073,
           "signature": "function festivalAt(name, baseTs, day, timeZone) {"
         },
         {
           "kind": "function",
           "name": "lunarDayWindow",
-          "line": 12077,
+          "line": 12150,
           "signature": "function lunarDayWindow(ts, phrase, timeZone) {"
         },
         {
           "kind": "function",
           "name": "festiveDue",
-          "line": 12294,
+          "line": 12367,
           "signature": "function festiveDue(text, baseTs, timeZone) {"
         },
         {
           "kind": "function",
           "name": "latestDue",
-          "line": 12326,
+          "line": 12399,
           "signature": "function latestDue(text, said, timeZone, options) {"
         },
         {
           "kind": "function",
           "name": "eventDayKey",
-          "line": 12422,
+          "line": 12495,
           "signature": "function eventDayKey(text, at, timezone) {"
         },
         {
           "kind": "function",
           "name": "sharedContent",
-          "line": 12458,
+          "line": 12531,
           "signature": "function sharedContent(a, b) {"
         },
         {
           "kind": "function",
           "name": "dueLabel",
-          "line": 12495,
+          "line": 12568,
           "signature": "function dueLabel(from, to, precision, timezone, now, locale) {"
         },
         {
           "kind": "function",
           "name": "factLine",
-          "line": 12501,
+          "line": 12574,
           "signature": "function factLine(item, copy, timezone, now, locale) {"
         },
         {
           "kind": "function",
           "name": "planNeutralItem",
-          "line": 12540,
+          "line": 12613,
           "signature": "function planNeutralItem(fact) {"
         },
         {
           "kind": "function",
           "name": "planNeutralLine",
-          "line": 12557,
+          "line": 12630,
           "signature": "function planNeutralLine(plan, copy, timezone, now, locale) {"
         },
         {
           "kind": "function",
           "name": "planLine",
-          "line": 12578,
+          "line": 12651,
           "signature": "function planLine(plan, copy, timezone, now, locale) {"
         },
         {
           "kind": "function",
           "name": "renderPersona",
-          "line": 12629,
+          "line": 12702,
           "signature": "function renderPersona(zones, overlays, config) {"
         },
         {
           "kind": "function",
           "name": "renderMemoryBlock",
-          "line": 12648,
+          "line": 12721,
           "signature": "function renderMemoryBlock(result, config, timezone, now = Date.now()) {"
         },
         {
           "kind": "function",
           "name": "renderProtocol",
-          "line": 12803,
+          "line": 12876,
           "signature": "function renderProtocol(config) {"
         }
       ]
     },
     {
       "file": "src/engine/retrieval.ts",
-      "start": 12830,
-      "end": 13753,
+      "start": 12903,
+      "end": 13826,
       "lines": 924,
       "symbols": [
         {
           "kind": "function",
           "name": "hasNegation",
-          "line": 12853,
+          "line": 12926,
           "signature": "function hasNegation(text) {"
         },
         {
           "kind": "function",
           "name": "numbersOf",
-          "line": 12856,
+          "line": 12929,
           "signature": "function numbersOf(text) {"
         },
         {
           "kind": "function",
           "name": "detectConflict",
-          "line": 12868,
+          "line": 12941,
           "signature": "function detectConflict(query, factText) {"
         },
         {
           "kind": "function",
           "name": "disagrees",
-          "line": 12895,
+          "line": 12968,
           "signature": "function disagrees(left, right) {"
         },
         {
           "kind": "function",
           "name": "scanContradictions",
-          "line": 12925,
+          "line": 12998,
           "signature": "function scanContradictions(store, identityId, limit = 3) {"
         },
         {
           "kind": "function",
           "name": "normalize",
-          "line": 12959,
+          "line": 13032,
           "signature": "function normalize(raw, top) {"
         },
         {
           "kind": "function",
           "name": "scoreFact",
-          "line": 12963,
+          "line": 13036,
           "signature": "function scoreFact(fact, similarity, config, now, possiblyStale) {"
         },
         {
           "kind": "function",
           "name": "planItem",
-          "line": 13037,
+          "line": 13110,
           "signature": "function planItem(fact, overdue, now, nudgeGapMs) {"
         },
         {
           "kind": "function",
           "name": "clockNumber",
-          "line": 13094,
+          "line": 13167,
           "signature": "function clockNumber(text) {"
         },
         {
           "kind": "function",
           "name": "clockMinute",
-          "line": 13105,
+          "line": 13178,
           "signature": "function clockMinute(modifier, numberText, half) {"
         },
         {
           "kind": "function",
           "name": "clockPointsIn",
-          "line": 13122,
+          "line": 13195,
           "signature": "function clockPointsIn(text) {"
         },
         {
           "kind": "function",
           "name": "clockNoteOf",
-          "line": 13158,
+          "line": 13231,
           "signature": "function clockNoteOf(text, now, timeZone) {"
         },
         {
           "kind": "function",
           "name": "planOutcomesOf",
-          "line": 13205,
+          "line": 13278,
           "signature": "function planOutcomesOf(store, identityId, now, cap = 2) {"
         },
         {
           "kind": "function",
           "name": "recall",
-          "line": 13270,
+          "line": 13343,
           "signature": "function recall(input) {"
         }
       ]
     },
     {
       "file": "src/engine/persona.ts",
-      "start": 13754,
-      "end": 13930,
+      "start": 13827,
+      "end": 14003,
       "lines": 177,
       "symbols": [
         {
           "kind": "function",
           "name": "defaultZones",
-          "line": 13756,
+          "line": 13829,
           "signature": "function defaultZones(now) {"
         },
         {
           "kind": "function",
           "name": "seedPersona",
-          "line": 13801,
+          "line": 13874,
           "signature": "function seedPersona(store, now) {"
         },
         {
           "kind": "function",
           "name": "writePersona",
-          "line": 13810,
+          "line": 13883,
           "signature": "function writePersona(input) {"
         },
         {
           "kind": "function",
           "name": "setLock",
-          "line": 13910,
+          "line": 13983,
           "signature": "function setLock(store, now, zone, locked, confirmed) {"
         }
       ]
     },
     {
       "file": "src/engine/diary-mirror.ts",
-      "start": 13931,
-      "end": 13990,
+      "start": 14004,
+      "end": 14063,
       "lines": 60,
       "symbols": [
         {
           "kind": "function",
           "name": "diaryMirrorRoot",
-          "line": 13947,
+          "line": 14020,
           "signature": "function diaryMirrorRoot(dbPath, dir) {"
         },
         {
           "kind": "function",
           "name": "clockIn",
-          "line": 13957,
+          "line": 14030,
           "signature": "function clockIn(ts, timezone) {"
         },
         {
           "kind": "function",
           "name": "renderDiaryDay",
-          "line": 13972,
+          "line": 14045,
           "signature": "function renderDiaryDay(dayKeyValue, rows, locale, timezone) {"
         }
       ]
     },
     {
       "file": "src/engine/index.ts",
-      "start": 13991,
-      "end": 15803,
+      "start": 14064,
+      "end": 15876,
       "lines": 1813,
       "symbols": [
         {
           "kind": "class",
           "name": "MemoryEngine",
-          "line": 14004,
+          "line": 14077,
           "signature": "var MemoryEngine = class MemoryEngine {"
         },
         {
           "kind": "method",
           "name": "now",
-          "line": 14041,
+          "line": 14114,
           "signature": "now() {"
         },
         {
           "kind": "method",
           "name": "close",
-          "line": 14045,
+          "line": 14118,
           "signature": "close() {"
         },
         {
           "kind": "method",
           "name": "diaryMirror",
-          "line": 14055,
+          "line": 14128,
           "signature": "get diaryMirror() {"
         },
         {
           "kind": "method",
           "name": "syncDiary",
-          "line": 14069,
+          "line": 14142,
           "signature": "syncDiary(limit = 2) {"
         },
         {
           "kind": "method",
           "name": "ensureSession",
-          "line": 14097,
+          "line": 14170,
           "signature": "ensureSession(sessionId, options = {}) {"
         },
         {
           "kind": "method",
           "name": "identityOf",
-          "line": 14111,
+          "line": 14184,
           "signature": "identityOf(sessionId) {"
         },
         {
           "kind": "method",
           "name": "noteRoute",
-          "line": 14116,
+          "line": 14189,
           "signature": "noteRoute(sessionId, provider, model) {"
         },
         {
           "kind": "method",
           "name": "timezoneOf",
-          "line": 14129,
+          "line": 14202,
           "signature": "timezoneOf(sessionId) {"
         },
         {
           "kind": "method",
           "name": "captureEvent",
-          "line": 14143,
+          "line": 14216,
           "signature": "captureEvent(sessionId, event) {"
         },
         {
           "kind": "method",
           "name": "linkArchive",
-          "line": 14153,
+          "line": 14226,
           "signature": "linkArchive(sessionId, seq, l0Id) {"
         },
         {
           "kind": "method",
           "name": "archiveVerify",
-          "line": 14157,
+          "line": 14230,
           "signature": "archiveVerify(options = {}) {"
         },
         {
           "kind": "method",
           "name": "exportSession",
-          "line": 14165,
+          "line": 14238,
           "signature": "exportSession(sessionId) {"
         },
         {
           "kind": "method",
           "name": "recordMessage",
-          "line": 14173,
+          "line": 14246,
           "signature": "recordMessage(input) {"
         },
         {
           "kind": "method",
           "name": "completeTurn",
-          "line": 14195,
+          "line": 14268,
           "signature": "completeTurn(sessionId) {"
         },
         {
           "kind": "method",
           "name": "emergencyFlush",
-          "line": 14203,
+          "line": 14276,
           "signature": "emergencyFlush() {"
         },
         {
           "kind": "method",
           "name": "recallFor",
-          "line": 14212,
+          "line": 14285,
           "signature": "recallFor(sessionId, query, cacheKey) {"
         },
         {
           "kind": "method",
           "name": "personaFor",
-          "line": 14274,
+          "line": 14347,
           "signature": "personaFor(identityId) {"
         },
         {
           "kind": "method",
           "name": "noteAccess",
-          "line": 14278,
+          "line": 14351,
           "signature": "noteAccess(ids) {"
         },
         {
           "kind": "method",
           "name": "lastUserText",
-          "line": 14282,
+          "line": 14355,
           "signature": "lastUserText(identityId) {"
         },
         {
           "kind": "method",
           "name": "consolidate",
-          "line": 14290,
+          "line": 14363,
           "signature": "async consolidate(sessionId) {"
         },
         {
           "kind": "method",
           "name": "rebuildAliases",
-          "line": 14333,
+          "line": 14406,
           "signature": "async rebuildAliases(input) {"
         },
         {
           "kind": "method",
           "name": "dueSessions",
-          "line": 14402,
+          "line": 14475,
           "signature": "dueSessions() {"
         },
         {
           "kind": "method",
           "name": "dailyCalls",
-          "line": 14416,
+          "line": 14489,
           "signature": "dailyCalls(identityId, sessionId) {"
         },
         {
           "kind": "method",
           "name": "maintain",
-          "line": 14421,
+          "line": 14494,
           "signature": "maintain() {"
         },
         {
           "kind": "method",
           "name": "searchFor",
-          "line": 14434,
+          "line": 14507,
           "signature": "searchFor(input) {"
         },
         {
           "kind": "method",
           "name": "writeFact",
-          "line": 15298,
+          "line": 15371,
           "signature": "writeFact(input) {"
         },
         {
           "kind": "method",
           "name": "forget",
-          "line": 15437,
+          "line": 15510,
           "signature": "forget(input) {"
         },
         {
           "kind": "method",
           "name": "forgetPreference",
-          "line": 15476,
+          "line": 15549,
           "signature": "forgetPreference(input) {"
         },
         {
           "kind": "method",
           "name": "settle",
-          "line": 15524,
+          "line": 15597,
           "signature": "settle(input) {"
         },
         {
           "kind": "method",
           "name": "resolve",
-          "line": 15620,
+          "line": 15693,
           "signature": "resolve(input) {"
         },
         {
           "kind": "method",
           "name": "profile",
-          "line": 15729,
+          "line": 15802,
           "signature": "profile(identityId) {"
         },
         {
           "kind": "method",
           "name": "writePersona",
-          "line": 15744,
+          "line": 15817,
           "signature": "writePersona(input) {"
         },
         {
           "kind": "method",
           "name": "lockPersona",
-          "line": 15752,
+          "line": 15825,
           "signature": "lockPersona(zone, locked, confirmed) {"
         },
         {
           "kind": "method",
           "name": "erase",
-          "line": 15756,
+          "line": 15829,
           "signature": "erase(input) {"
         },
         {
           "kind": "method",
           "name": "degradeVisitor",
-          "line": 15767,
+          "line": 15840,
           "signature": "degradeVisitor(identity) {"
         },
         {
           "kind": "method",
           "name": "exportData",
-          "line": 15771,
+          "line": 15844,
           "signature": "exportData(identityId) {"
         },
         {
           "kind": "method",
           "name": "stats",
-          "line": 15787,
+          "line": 15860,
           "signature": "stats(identityId) {"
         },
         {
           "kind": "method",
           "name": "hasModel",
-          "line": 15798,
+          "line": 15871,
           "signature": "get hasModel() {"
         }
       ]
     },
     {
       "file": "src/engine/intake.ts",
-      "start": 15804,
-      "end": 16925,
+      "start": 15877,
+      "end": 16998,
       "lines": 1122,
       "symbols": [
         {
           "kind": "function",
           "name": "quoteIdent",
-          "line": 15967,
+          "line": 16040,
           "signature": "function quoteIdent(name) {"
         },
         {
           "kind": "function",
           "name": "intakeFormatOf",
-          "line": 15971,
+          "line": 16044,
           "signature": "function intakeFormatOf(path) {"
         },
         {
           "kind": "function",
           "name": "intakeHome",
-          "line": 15991,
+          "line": 16064,
           "signature": "function intakeHome(config) {"
         },
         {
           "kind": "function",
           "name": "intakePluginFor",
-          "line": 16000,
+          "line": 16073,
           "signature": "function intakePluginFor(path) {"
         },
         {
           "kind": "function",
           "name": "intakeLabel",
-          "line": 16006,
+          "line": 16079,
           "signature": "function intakeLabel(entry) {"
         },
         {
           "kind": "function",
           "name": "intakeFingerprint",
-          "line": 16010,
+          "line": 16083,
           "signature": "function intakeFingerprint(entry) {"
         },
         {
           "kind": "function",
           "name": "intakeMeta",
-          "line": 16014,
+          "line": 16087,
           "signature": "function intakeMeta(store, key, fallback) {"
         },
         {
           "kind": "function",
           "name": "pendingIntake",
-          "line": 16034,
+          "line": 16107,
           "signature": "function pendingIntake(store) {"
         },
         {
           "kind": "function",
           "name": "intakeTables",
-          "line": 16049,
+          "line": 16122,
           "signature": "function intakeTables(db) {"
         },
         {
           "kind": "function",
           "name": "readIntakeSqlite",
-          "line": 16093,
+          "line": 16166,
           "signature": "function readIntakeSqlite(path, limit) {"
         },
         {
           "kind": "function",
           "name": "intakeTableRows",
-          "line": 16142,
+          "line": 16215,
           "signature": "function intakeTableRows(db, table, where, limit) {"
         },
         {
           "kind": "function",
           "name": "intakeRecordsOf",
-          "line": 16151,
+          "line": 16224,
           "signature": "function intakeRecordsOf(value) {"
         },
         {
           "kind": "function",
           "name": "intakeIsRecord",
-          "line": 16168,
+          "line": 16241,
           "signature": "function intakeIsRecord(value) {"
         },
         {
           "kind": "function",
           "name": "readIntakeJson",
-          "line": 16178,
+          "line": 16251,
           "signature": "function readIntakeJson(raw, limit, lines) {"
         },
         {
           "kind": "function",
           "name": "readIntakeLines",
-          "line": 16223,
+          "line": 16296,
           "signature": "function readIntakeLines(raw, limit) {"
         },
         {
           "kind": "function",
           "name": "readIntakeSource",
-          "line": 16262,
+          "line": 16335,
           "signature": "function readIntakeSource(entry, limit) {"
         },
         {
           "kind": "function",
           "name": "intakeTextOf",
-          "line": 16298,
+          "line": 16371,
           "signature": "function intakeTextOf(raw) {"
         },
         {
           "kind": "function",
           "name": "intakeTagsOf",
-          "line": 16309,
+          "line": 16382,
           "signature": "function intakeTagsOf(raw) {"
         },
         {
           "kind": "function",
           "name": "intakePinnedOf",
-          "line": 16326,
+          "line": 16399,
           "signature": "function intakePinnedOf(raw) {"
         },
         {
           "kind": "function",
           "name": "intakeKindOf",
-          "line": 16336,
+          "line": 16409,
           "signature": "function intakeKindOf(raw, text) {"
         },
         {
           "kind": "function",
           "name": "intakeTimeOf",
-          "line": 16346,
+          "line": 16419,
           "signature": "function intakeTimeOf(raw, now) {"
         },
         {
           "kind": "function",
           "name": "intakeIdOf",
-          "line": 16362,
+          "line": 16435,
           "signature": "function intakeIdOf(raw) {"
         },
         {
           "kind": "function",
           "name": "intakeRowRetired",
-          "line": 16382,
+          "line": 16455,
           "signature": "function intakeRowRetired(raw) {"
         },
         {
           "kind": "function",
           "name": "normalizeIntakeRows",
-          "line": 16399,
+          "line": 16472,
           "signature": "function normalizeIntakeRows(records, plugin, now) {"
         },
         {
           "kind": "function",
           "name": "scanIntake",
-          "line": 16452,
+          "line": 16525,
           "signature": "function scanIntake(config) {"
         },
         {
           "kind": "function",
           "name": "planIntake",
-          "line": 16533,
+          "line": 16606,
           "signature": "function planIntake(store, identityId, rows) {"
         },
         {
           "kind": "function",
           "name": "importedStability",
-          "line": 16595,
+          "line": 16668,
           "signature": "function importedStability(config, ageDaysValue) {"
         },
         {
           "kind": "function",
           "name": "writeIntake",
-          "line": 16618,
+          "line": 16691,
           "signature": "function writeIntake(deps, plan, plugin, now) {"
         },
         {
           "kind": "function",
           "name": "intakeSpread",
-          "line": 16710,
+          "line": 16783,
           "signature": "function intakeSpread(list, pick) {"
         },
         {
           "kind": "function",
           "name": "intakeCallEstimate",
-          "line": 16719,
+          "line": 16792,
           "signature": "function intakeCallEstimate(rows) {"
         },
         {
           "kind": "function",
           "name": "aliasBackfillPrompt",
-          "line": 16735,
+          "line": 16808,
           "signature": "function aliasBackfillPrompt(items, locale, limit) {"
         },
         {
           "kind": "function",
           "name": "refreshIntake",
-          "line": 16768,
+          "line": 16841,
           "signature": "function refreshIntake(config, store, options = {}) {"
         },
         {
           "kind": "function",
           "name": "recordImported",
-          "line": 16796,
+          "line": 16869,
           "signature": "function recordImported(engine, entry, plan, now) {"
         },
         {
           "kind": "function",
           "name": "routeOf",
-          "line": 16810,
+          "line": 16883,
           "signature": "function routeOf(engine, sessionId) {"
         },
         {
           "kind": "function",
           "name": "intakeStamp",
-          "line": 16820,
+          "line": 16893,
           "signature": "function intakeStamp(ms, timezone) {"
         },
         {
           "kind": "function",
           "name": "intakeEntryLine",
-          "line": 16832,
+          "line": 16905,
           "signature": "function intakeEntryLine(entry, index, timezone) {"
         },
         {
           "kind": "function",
           "name": "renderIntakeList",
-          "line": 16837,
+          "line": 16910,
           "signature": "function renderIntakeList(entries, timezone) {"
         },
         {
           "kind": "function",
           "name": "renderIntakePreview",
-          "line": 16856,
+          "line": 16929,
           "signature": "function renderIntakePreview(input) {"
         },
         {
           "kind": "function",
           "name": "renderIntakeDone",
-          "line": 16893,
+          "line": 16966,
           "signature": "function renderIntakeDone(input) {"
         },
         {
           "kind": "function",
           "name": "renderAliasReport",
-          "line": 16913,
+          "line": 16986,
           "signature": "function renderAliasReport(result) {"
         }
       ]
     },
     {
       "file": "src/host.ts",
-      "start": 16926,
-      "end": 17036,
+      "start": 16999,
+      "end": 17109,
       "lines": 111,
       "symbols": [
         {
           "kind": "class",
           "name": "LlmUnavailableError",
-          "line": 16928,
+          "line": 17001,
           "signature": "var LlmUnavailableError = class extends Error {"
         },
         {
           "kind": "function",
           "name": "preferenceOf",
-          "line": 16934,
+          "line": 17007,
           "signature": "function preferenceOf(config) {"
         },
         {
           "kind": "function",
           "name": "createLlmBridge",
-          "line": 16946,
+          "line": 17019,
           "signature": "function createLlmBridge(ctx, config) {"
         }
       ]
     },
     {
       "file": "src/tools.ts",
-      "start": 17037,
-      "end": 18789,
+      "start": 17110,
+      "end": 18862,
       "lines": 1753,
       "symbols": [
         {
           "kind": "function",
           "name": "sessionOf",
-          "line": 17060,
+          "line": 17133,
           "signature": "function sessionOf(exec) {"
         },
         {
           "kind": "function",
           "name": "actorOf",
-          "line": 17065,
+          "line": 17138,
           "signature": "function actorOf(deps, exec) {"
         },
         {
           "kind": "function",
           "name": "requireMaster",
-          "line": 17072,
+          "line": 17145,
           "signature": "function requireMaster(actor) {"
         },
         {
           "kind": "function",
           "name": "dateOf",
-          "line": 17075,
+          "line": 17148,
           "signature": "function dateOf(deps, sessionId, at) {"
         },
         {
           "kind": "function",
           "name": "renameParameters",
-          "line": 17084,
+          "line": 17157,
           "signature": "function renameParameters(parameters, prefix) {"
         },
         {
           "kind": "function",
           "name": "textTool",
-          "line": 17100,
+          "line": 17173,
           "signature": "function textTool(options) {"
         },
         {
           "kind": "function",
           "name": "personaLine",
-          "line": 17117,
+          "line": 17190,
           "signature": "function personaLine(zone) {"
         },
         {
           "kind": "function",
           "name": "buildTools",
-          "line": 17127,
+          "line": 17200,
           "signature": "function buildTools(deps) {"
         },
         {
           "kind": "function",
           "name": "composeHandoff",
-          "line": 17978,
+          "line": 18051,
           "signature": "function composeHandoff(deps, sessionId, actor) {"
         },
         {
           "kind": "function",
           "name": "runDemo",
-          "line": 18060,
+          "line": 18133,
           "signature": "function runDemo(deps) {"
         },
         {
           "kind": "function",
           "name": "listEpisodes",
-          "line": 18178,
+          "line": 18251,
           "signature": "function listEpisodes(deps, sessionId, actor, args) {"
         },
         {
           "kind": "function",
           "name": "humanSize",
-          "line": 18236,
+          "line": 18309,
           "signature": "function humanSize(bytes) {"
         },
         {
           "kind": "function",
           "name": "attributionSummary",
-          "line": 18254,
+          "line": 18327,
           "signature": "function attributionSummary(report) {"
         },
         {
           "kind": "function",
           "name": "diagnose",
-          "line": 18286,
+          "line": 18359,
           "signature": "function diagnose(deps, sessionId) {"
         },
         {
           "kind": "function",
           "name": "registerTools",
-          "line": 18777,
+          "line": 18850,
           "signature": "function registerTools(ctx, deps) {"
         }
       ]
     },
     {
       "file": "src/index-layer.ts",
-      "start": 18790,
-      "end": 19274,
+      "start": 18863,
+      "end": 19347,
       "lines": 485,
       "symbols": [
         {
           "kind": "function",
           "name": "parseRef",
-          "line": 18843,
+          "line": 18916,
           "signature": "function parseRef(raw) {"
         },
         {
           "kind": "function",
           "name": "normalizeRef",
-          "line": 18875,
+          "line": 18948,
           "signature": "function normalizeRef(parsed) {"
         },
         {
           "kind": "function",
           "name": "sizeHint",
-          "line": 18885,
+          "line": 18958,
           "signature": "function sizeHint(chars) {"
         },
         {
           "kind": "function",
           "name": "safeCut",
-          "line": 18897,
+          "line": 18970,
           "signature": "function safeCut(text, index) {"
         },
         {
           "kind": "function",
           "name": "sliceByTokens",
-          "line": 18907,
+          "line": 18980,
           "signature": "function sliceByTokens(text, offset, budget) {"
         },
         {
           "kind": "class",
           "name": "HookIndex",
-          "line": 18933,
+          "line": 19006,
           "signature": "class HookIndex {"
         },
         {
           "kind": "method",
           "name": "identityOf",
-          "line": 18946,
+          "line": 19019,
           "signature": "identityOf(sessionId) {"
         },
         {
           "kind": "method",
           "name": "rebuild",
-          "line": 18951,
+          "line": 19024,
           "signature": "rebuild(identityId) {"
         },
         {
           "kind": "method",
           "name": "render",
-          "line": 19064,
+          "line": 19137,
           "signature": "render(identityId) {"
         },
         {
           "kind": "method",
           "name": "header",
-          "line": 19072,
+          "line": 19145,
           "signature": "header() {"
         },
         {
           "kind": "method",
           "name": "refAlive",
-          "line": 19076,
+          "line": 19149,
           "signature": "refAlive(key) {"
         },
         {
           "kind": "method",
           "name": "orphanDocs",
-          "line": 19099,
+          "line": 19172,
           "signature": "orphanDocs(identityId) {"
         },
         {
           "kind": "method",
           "name": "gc",
-          "line": 19108,
+          "line": 19181,
           "signature": "gc(identityId) {"
         },
         {
           "kind": "method",
           "name": "body",
-          "line": 19118,
+          "line": 19191,
           "signature": "body(identityId, ref) {"
         },
         {
           "kind": "method",
           "name": "rangeText",
-          "line": 19202,
+          "line": 19275,
           "signature": "rangeText(from, to) {"
         },
         {
           "kind": "method",
           "name": "pack",
-          "line": 19217,
+          "line": 19290,
           "signature": "pack({ identityId, ref, title, text }) {"
         },
         {
           "kind": "method",
           "name": "noteAccess",
-          "line": 19243,
+          "line": 19316,
           "signature": "noteAccess(identityId, ref) {"
         },
         {
           "kind": "function",
           "name": "expandFooter",
-          "line": 19248,
+          "line": 19321,
           "signature": "function expandFooter(config, ref, offset, result) {"
         },
         {
           "kind": "function",
           "name": "renderIndexProtocol",
-          "line": 19259,
+          "line": 19332,
           "signature": "function renderIndexProtocol(locale) {"
         }
       ]
     },
     {
       "file": "src/index.ts",
-      "start": 19275,
-      "end": 19818,
+      "start": 19348,
+      "end": 19891,
       "lines": 544,
       "symbols": [
         {
           "kind": "function",
           "name": "textOf",
-          "line": 19283,
+          "line": 19356,
           "signature": "function textOf(content) {"
         },
         {
           "kind": "function",
           "name": "apply",
-          "line": 19293,
+          "line": 19366,
           "signature": "function apply(ctx, config) {"
         }
       ]

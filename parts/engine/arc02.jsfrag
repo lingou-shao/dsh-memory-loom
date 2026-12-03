@@ -33,6 +33,40 @@ const ARC02_OTHER = "other";
 */
 const ARC02_UNLOADABLE = /* @__PURE__ */ new Set(["user/message", "assistant/message", "tool/call", "tool/result"]);
 /**
+* 官方压缩指针的标记值，与 `@deepseek-ai/dsh-compaction` 的
+* `COMPACT_CHECKPOINT_MARKER` 逐字相同。
+*
+* 不为这一个字符串加一条依赖：本产物对外只 import `schemastery` 与 `dsh-tools`，
+* 多一条 peer 依赖就多一种装配失败；官方判定函数本身也只是
+* `source.kind === "compact-checkpoint"`，没有别的逻辑。
+*/
+const ARC02_CHECKPOINT_KIND = "compact-checkpoint";
+/**
+* 这条 surface 事件是不是压缩指针。
+*
+* 指针是**派生物**：正文只是「这一段被换成了哪条引用」，不是谁说过的话。因此
+* 它既不能成为下一次卸载的对象，也不能在取回时被当成历史内容重新展开——否则
+* 每压一次就多一层 `A3 → A2 → A1`：原文都还在，但要跳好几次才取得到。
+*
+* 只认官方标记，不认文本：用户手打一句一模一样的「〔此处 … 已归档卸载：ref=A1〕」
+* 仍是用户消息，仍可被卸载。层级按真实宿主取 `data.source`，同时兼容
+* `data.message.source`（与 `arc02ToolDelta` 的口径一致）。
+* @param event - one surface event.
+* @returns whether it is a compaction checkpoint.
+*/
+function arc02IsCheckpoint(event) {
+	if (event?.type !== "user/message") return false;
+	return arc02IsCheckpointSource(event.data?.source ?? event.data?.message?.source);
+}
+/**
+* 标记判定本身：只给 source 对象，用在取回时（那里只有解析出来的 data）。
+* @param source - message source.
+* @returns whether it carries the checkpoint marker.
+*/
+function arc02IsCheckpointSource(source) {
+	return asString$1(source?.kind) === ARC02_CHECKPOINT_KIND;
+}
+/**
 * 每个 context 的注册状态。
 *
 * 按 ctx 隔离而不是放模块级单例：一个进程里可能有多个 context（测试、
@@ -185,6 +219,12 @@ function arc02Nodes(session) {
 */
 function arc02Rendered(type, data) {
 	if (type === "user/message") {
+		/*
+		* 指针不进正文：它是压缩的产物，不是谁说过的话。展开它只会让取回结果
+		* 里多一句「上一段在 A4」，而 A4 一旦被删，那句话就是死链。
+		* 指针行仍算进区间行数（完整性按行数核验），只是不渲染。
+		*/
+		if (arc02IsCheckpointSource(data?.source ?? data?.message?.source)) return "";
 		const text = archiveTextOf(data?.content ?? data?.message?.content);
 		return text.length === 0 ? "" : `用户：${text}`;
 	}
@@ -253,6 +293,13 @@ function arc02Plan(session, store, config, now) {
 		break;
 	}
 	let start = session.eventAt(nodes[0])?.type === "system/message" ? 1 : 0;
+	/*
+	* 开头的指针直接跳过：它是上一次压缩留下的派生物，坐在位置 0、seq 却最新。
+	* 不跳的话它会成为区间的第一个节点——而新的起点往往比它更老，于是
+	* `[seqMin, seqMax]` 必然把指针圈进去，取回时又把它当历史内容吐出来，
+	* 形成 A3→A2→A1 的套娃。跳过的只是**位置**，指针本身仍留在 surface 上。
+	*/
+	while (start < boundary && arc02IsCheckpoint(session.eventAt(nodes[start]))) start++;
 	if (start >= boundary) return refuse("nothing-before-request");
 	if (session.eventAt(nodes[start])?.type !== "user/message") return refuse("not-a-turn-start");
 	/*
@@ -268,6 +315,16 @@ function arc02Plan(session, store, config, now) {
 		const event = session.eventAt(seq);
 		if (event === void 0) {
 			refusal = "surface-event-missing";
+			break;
+		}
+		if (arc02IsCheckpoint(event)) {
+			/*
+			* 区间中途撞上指针就停：绝不跨越它继续卸载。
+			* 正常流程里指针只出现在开头（每次压缩都把一段前缀换成一条指针），
+			* 但别的后端留下的、或人工构造的指针可能落在中间；跨过去就意味着
+			* 新引用把旧指针又归档了一次，正是本轮要断掉的链。
+			*/
+			refusal = "checkpoint-in-range";
 			break;
 		}
 		if (!ARC02_UNLOADABLE.has(event.type)) {
@@ -360,8 +417,14 @@ function arc02Plan(session, store, config, now) {
 	let identityId = "";
 	for (const seq of take) {
 		const row = lookup.get(sessionId, seq);
-		bytes += asNumber$1(row?.["body_bytes"]);
-		tokens += estimateTokens(asString$1(row?.["body"]));
+		/*
+		* 指针行算进 `events`（完整性按区间行数核验，少一条就要报残缺），但不算
+		* 体积：它没有被卸载，报进「已卸载约 N KB」就是虚报。
+		*/
+		if (!arc02IsCheckpoint(session.eventAt(seq))) {
+			bytes += asNumber$1(row?.["body_bytes"]);
+			tokens += estimateTokens(asString$1(row?.["body"]));
+		}
 		if (identityId.length === 0) identityId = asString$1(row?.["identity_id"]);
 	}
 	/*
@@ -583,6 +646,7 @@ function arc02Body(store, identityId, ref) {
 		reason: `A${id} 的原文不完整（${rows.length}/${expected} 条），不再返回`
 	};
 	const parts = [];
+	let pointers = 0;
 	for (const event of rows) {
 		if (asString$1(event["fidelity"], ARCHIVE_EXACT) !== ARCHIVE_EXACT) return {
 			ok: false,
@@ -597,12 +661,21 @@ function arc02Body(store, identityId, ref) {
 				reason: `A${id} 的第 ${asNumber$1(event["seq"])} 条读不出来（body 不是合法 JSON）`
 			};
 		}
+		/*
+		* 指针行照旧参与完整性核对（`rows.length` 已与 `events` 对上），但不展开：
+		* 它指向的是一段更早的归档，展开只会得到一句「上一段在 A4」，而 A4 可能
+		* 已经被删。这里只数一下，好在标题里说清少了几条、为什么少。
+		*/
+		if (asString$1(event["type"]) === "user/message" && arc02IsCheckpointSource(data?.source ?? data?.message?.source)) {
+			pointers++;
+			continue;
+		}
 		const line = arc02Rendered(asString$1(event["type"]), data);
 		if (line.length > 0) parts.push(line);
 	}
 	if (parts.length === 0) return {
 		ok: false,
-		reason: `A${id} 里没有可读的对话内容（只有日志事件）`
+		reason: pointers > 0 ? `A${id} 里只有归档指针，没有可读的对话内容` : `A${id} 里没有可读的对话内容（只有日志事件）`
 	};
 	const text = parts.join("\n\n");
 	try {
@@ -611,7 +684,7 @@ function arc02Body(store, identityId, ref) {
 	return {
 		ok: true,
 		kind: "archive",
-		label: `已卸载区间 A${id}（${rows.length} 条事件）`,
+		label: pointers === 0 ? `已卸载区间 A${id}（${rows.length} 条事件）` : `已卸载区间 A${id}（${rows.length} 条事件，其中 ${pointers} 条归档指针未展开）`,
 		text,
 		chars: text.length,
 		at: null

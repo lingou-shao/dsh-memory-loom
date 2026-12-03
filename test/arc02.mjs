@@ -41,10 +41,16 @@
  *   §27 槽位空着但别人随后注册：报占用者
  *   §28 抢槽位失败（provide 抛错且槽位已被占）：不报自己
  *   §29 归档关闭 / takeOver=false：不注册，doctor 说清原因
+ *   §30 二次压缩：前置指针不进新的卸载集合，A2 独立于 A1（ARC-03）
+ *   §31 文本相同的普通用户消息不算指针（只认官方 marker）
+ *   §32 中途指针：区间停在它之前；不够一个单位就什么都不压
+ *   §33 连续三次压缩：引用链深度恒为 1，删掉旧引用不影响新引用
+ *   §34 区间行过期：明确报「原文不完整」，不静默宣称完整
  *
  *   node test/arc02.mjs
  */
 
+import { createHash } from 'node:crypto';
 import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -155,6 +161,29 @@ const call = (h, name, args, sessionId = 'probe') => h.tool(name).execute(args, 
 const doctor = (h, sessionId = 'probe') => call(h, 'memory_doctor', {}, sessionId);
 const expand = (h, ref, sessionId = 'probe') => call(h, 'memory_expand', { ref }, sessionId);
 const arc02Line = (text) => text.split('\n').find((line) => line.includes('压缩后端')) ?? '';
+
+/* ── ARC-03 夹具 ─────────────────────────────────────────────────── */
+
+/** 一条**真正的**压缩指针：source 带官方 marker（与产品写进去的形状一致）。 */
+const checkpoint = (text, compactionId = 'cp-test') => ({
+	content: [{ type: 'text', text }],
+	source: { kind: 'compact-checkpoint', compactionId }
+});
+/** 指针文案（与 `arc02PointerText` 同形），用来验证「文本相同也不误判」。 */
+const pointerText = (ref) => `〔此处 4 条事件（约 1 KB）已归档卸载：ref=${ref}〕\n原文没有删除，需要逐字核对时用 memory_expand(ref="${ref}") 取回。`;
+/**
+ * 复算引用 digest：口径必须与 `arc02Digest` 逐字相同（session + 区间端点 + 每行 digest）。
+ * 测试里自己算一遍，才能证明「落库的 digest 与区间里的行对得上」，而不是自己念自己。
+ */
+function digestOf(db, sessionId, from, to) {
+	const parts = [sessionId, String(from), String(to)];
+	for (const row of db.prepare('SELECT digest FROM arc_event WHERE session_id = ? AND seq BETWEEN ? AND ? ORDER BY seq').all(sessionId, from, to)) parts.push(row.digest);
+	return createHash('sha256').update(parts.join('\u0000')).digest('hex');
+}
+/** 某会话里所有 compaction/summary 的载荷（按 seq 排序）。 */
+function summariesOf(db, sessionId) {
+	return db.prepare("SELECT body FROM arc_event WHERE session_id = ? AND type = 'compaction/summary' ORDER BY seq").all(sessionId).map((row) => JSON.parse(row.body));
+}
 
 /* ── §1 正常接管 ────────────────────────────────────────────────── */
 console.log('\nsection 1 正常接管');
@@ -755,6 +784,187 @@ console.log('\nsection 29 归档关闭与 takeOver=false');
 	const line = arc02Line(await doctor(h));
 	check('doctor 说明不接管', line.includes('arc02.takeOver=false'), line.trim());
 	check('不报已接管', !line.includes('loom-arc02'), line.trim());
+}
+
+/* ── §30 二次压缩不把前置指针算进新区间 ────────────────────────── */
+console.log('\nsection 30 二次压缩：前置指针不进新的卸载集合');
+{
+	const h = await host();
+	const session = h.session('s30');
+	exchange(session, '第一问', '第一答');
+	exchange(session, '第二问', '第二答');
+	session.append('user/message', user('第三问'), { surfaceOp: 'append' });
+	const first = await h.ctx.get('compaction').compactNow({ session }, new AbortController().signal);
+	check('第一次卸载成功', first !== null);
+	const db = h.open();
+	const pointerSeq = db.prepare("SELECT seq FROM arc_event WHERE session_id = 's30' AND type = 'user/message' AND body LIKE '%compact-checkpoint%' ORDER BY seq").get()?.seq;
+	check('第一次留下的指针坐位置 0', surfaceOf(session)[0] === pointerSeq, surfaceOf(session).join(','));
+	check('指针 seq 比它后面的节点大（surface 顺序与 seq 顺序不一致）', pointerSeq > surfaceOf(session)[1], `${pointerSeq} > ${surfaceOf(session)[1]}`);
+
+	exchange(session, '第四问', '第四答');
+	exchange(session, '第五问', '第五答');
+	session.append('user/message', user('第六问'), { surfaceOp: 'append' });
+	const second = await h.ctx.get('compaction').compactNow({ session }, new AbortController().signal);
+	check('第二次卸载成功', second !== null);
+	check('指针仍在位置 0，没有被第二次卸载吃掉', surfaceOf(session)[0] === pointerSeq, surfaceOf(session).join(','));
+
+	const summaries = summariesOf(db, 's30');
+	const secondShadowed = summaries[1]?.shadowedSeqs ?? [];
+	check('第二次的 shadowedSeqs 不含指针', !secondShadowed.includes(pointerSeq), secondShadowed.join(','));
+	const refs = db.prepare("SELECT * FROM arc_ref WHERE session_id = 's30' ORDER BY id").all();
+	check('两条引用', refs.length === 2, refs.map((row) => `${row.start_seq}-${row.end_seq}`).join(' / '));
+	const a1 = refs[0];
+	const a2 = refs[1];
+	const rows = db.prepare('SELECT seq FROM arc_event WHERE session_id = ? AND seq BETWEEN ? AND ? ORDER BY seq').all('s30', a2.start_seq, a2.end_seq);
+	check('events 等于区间实际行数', rows.length === a2.events, `${rows.length}/${a2.events}`);
+	check('start/end 是区间 min/max', rows[0].seq === a2.start_seq && rows.at(-1).seq === a2.end_seq, `${a2.start_seq}-${a2.end_seq}`);
+	check('区间确实跨过指针（这才是「一把指针进区间」的真实形态）', pointerSeq >= a2.start_seq && pointerSeq <= a2.end_seq, `ptr=${pointerSeq} in ${a2.start_seq}-${a2.end_seq}`);
+	check('digest 与区间行逐行一致', digestOf(db, 's30', a2.start_seq, a2.end_seq) === a2.digest, a2.digest.slice(0, 8));
+	db.close();
+
+	const text = await expand(h, `A${a2.id}`, 's30');
+	check('A2 取回不含 A1 指针', !text.includes('ref=A1'), text.split('\n')[0]);
+	check('A2 取回的是自己那段原文', text.includes('第三问') && text.includes('第五答'));
+	check('标题说明跳过了指针', text.includes('归档指针未展开'), text.split('\n')[0]);
+
+	// 独立性：先失效 A1，再删掉 A1 的引用行，A2 必须仍然逐字可取。
+	const db2 = h.open();
+	db2.prepare("UPDATE arc_ref SET state = 'invalid', reason = 'test-invalid' WHERE id = ?").run(a1.id);
+	db2.close();
+	check('A1 失效后 A2 仍可读', (await expand(h, `A${a2.id}`, 's30')) === text);
+	const db3 = h.open();
+	db3.prepare('DELETE FROM arc_ref WHERE id = ?').run(a1.id);
+	db3.close();
+	check('A1 引用行删除后 A2 仍逐字相同', (await expand(h, `A${a2.id}`, 's30')) === text);
+}
+
+/* ── §31 文本相同的普通用户消息不算指针 ─────────────────────────── */
+console.log('\nsection 31 伪装成指针的普通用户消息照常归档');
+{
+	const h = await host();
+	const session = h.session('s31');
+	exchange(session, '第一问', '第一答');
+	exchange(session, '第二问', '第二答');
+	// 正文与真指针一字不差，但 source 是 user：这不是派生物，是用户说的话。
+	session.append('user/message', {
+		content: [{ type: 'text', text: pointerText('A999') }],
+		source: { kind: 'user' }
+	}, { surfaceOp: 'append' });
+	exchange(session, '第三问', '第三答');
+	session.append('user/message', user('第四问'), { surfaceOp: 'append' });
+	const result = await h.ctx.get('compaction').compactNow({ session }, new AbortController().signal);
+	check('照常卸载（没有被当成指针跳过）', result !== null);
+	const db = h.open();
+	const ref = db.prepare("SELECT * FROM arc_ref WHERE session_id = 's31' ORDER BY id").get();
+	const row = db.prepare("SELECT seq, body FROM arc_event WHERE session_id = 's31' AND type = 'user/message' AND body LIKE '%ref=A999%'").get();
+	db.close();
+	check('伪装指针确实在区间内', row !== void 0 && row.seq >= ref.start_seq && row.seq <= ref.end_seq, `seq=${row?.seq} in ${ref?.start_seq}-${ref?.end_seq}`);
+	const text = await expand(h, `A${ref.id}`, 's31');
+	check('取回照常显示用户原话', text.includes('ref=A999'), text.split('\n')[0]);
+	check('不被标成「指针未展开」', !text.includes('归档指针未展开'), text.split('\n')[0]);
+}
+
+/* ── §32 中途遇到指针：停在它之前，不跨越 ──────────────────────── */
+console.log('\nsection 32 中途指针：区间在它之前停下');
+{
+	const h = await host();
+	const session = h.session('s32');
+	exchange(session, '第一问', '第一答');
+	exchange(session, '第二问', '第二答');
+	// 造一条落在 history 中间的指针（正常流程不会出现，防的是别的后端/人工构造）。
+	const mid = session.append('user/message', checkpoint('〔此处 2 条事件（约 1 KB）已归档卸载：ref=A7〕\n原文没有删除，需要逐字核对时用 memory_expand(ref="A7") 取回。'), { surfaceOp: 'append' });
+	session.append('user/message', user('第三问'), { surfaceOp: 'append' });
+	const result = await h.ctx.get('compaction').compactNow({ session }, new AbortController().signal);
+	check('仍能卸载指针之前的那段', result !== null);
+	const db = h.open();
+	const ref = db.prepare("SELECT * FROM arc_ref WHERE session_id = 's32' ORDER BY id").get();
+	const shadowed = summariesOf(db, 's32')[0]?.shadowedSeqs ?? [];
+	db.close();
+	check('区间没跨过指针', ref.end_seq < mid.seq, `${ref.start_seq}-${ref.end_seq} < ${mid.seq}`);
+	check('shadowedSeqs 不含指针', !shadowed.includes(mid.seq), shadowed.join(','));
+	check('指针仍在 surface 上', surfaceOf(session).includes(mid.seq), surfaceOf(session).join(','));
+	const text = await expand(h, `A${ref.id}`, 's32');
+	check('取回里没有指针的转发', !text.includes('ref=A7'), text.split('\n')[0]);
+}
+{
+	// 指针之前不够一个单位：宁可什么都不压。
+	const h = await host();
+	const session = h.session('s32b');
+	exchange(session, '第一问', '第一答');
+	session.append('user/message', checkpoint('〔此处 2 条事件（约 1 KB）已归档卸载：ref=A8〕'), { surfaceOp: 'append' });
+	session.append('user/message', user('第二问'), { surfaceOp: 'append' });
+	const before = surfaceOf(session).join(',');
+	const result = await h.ctx.get('compaction').compactNow({ session }, new AbortController().signal);
+	check('区间不足时返回 null', result === null);
+	check('surface 一个字节没动', surfaceOf(session).join(',') === before, before);
+	const db = h.open();
+	check('没有写引用', db.prepare("SELECT COUNT(*) AS n FROM arc_ref WHERE session_id = 's32b'").get().n === 0);
+	db.close();
+}
+
+/* ── §33 连续三次压缩：依赖链深度恒定 ──────────────────────────── */
+console.log('\nsection 33 连续三次压缩：引用链深度恒为 1');
+{
+	const h = await host();
+	const session = h.session('s33');
+	const texts = [];
+	for (let round = 1; round <= 3; round++) {
+		exchange(session, `第${round}轮问`, `第${round}轮答`);
+		exchange(session, `第${round}轮补问`, `第${round}轮补答`);
+		session.append('user/message', user(`第${round}轮当前问题`), { surfaceOp: 'append' });
+		const result = await h.ctx.get('compaction').compactNow({ session }, new AbortController().signal);
+		check(`第 ${round} 次压缩成功`, result !== null);
+	}
+	const db = h.open();
+	const refs = db.prepare("SELECT * FROM arc_ref WHERE session_id = 's33' ORDER BY id").all();
+	const pointers = db.prepare("SELECT seq FROM arc_event WHERE session_id = 's33' AND type = 'user/message' AND body LIKE '%compact-checkpoint%' ORDER BY seq").all().map((row) => row.seq);
+	db.close();
+	check('三次压缩留下三条引用', refs.length === 3, refs.map((row) => `A${row.id}`).join(','));
+	check('三个指针都还在 surface 上', pointers.every((seq) => surfaceOf(session).includes(seq)), surfaceOf(session).join(','));
+	check('surface 开头就是这三个指针', surfaceOf(session).slice(0, 3).sort((a, b) => a - b).join(',') === [...pointers].sort((a, b) => a - b).join(','), surfaceOf(session).slice(0, 3).join(','));
+	for (const ref of refs) texts.push(await expand(h, `A${ref.id}`, 's33'));
+	check('每条取回都不含任何 ref 转发', texts.every((text) => !text.includes('ref=A')), texts.map((text) => text.split('\n')[0]).join(' | '));
+	check('每条取回都有原文', texts.every((text) => text.includes('轮问') && text.includes('轮答')));
+	// 链深恒定：删掉前两条引用，第三条仍然逐字相同。
+	const db2 = h.open();
+	db2.prepare("DELETE FROM arc_ref WHERE session_id = 's33' AND id <> ?").run(refs[2].id);
+	db2.close();
+	check('删掉前两条引用后第三条仍逐字相同', (await expand(h, `A${refs[2].id}`, 's33')) === texts[2]);
+}
+
+/* ── §34 指针所在区间的行过期：明确报不完整 ────────────────────── */
+console.log('\nsection 34 区间行过期：明确报不完整，不静默宣称完整');
+{
+	const h = await host();
+	const session = h.session('s34');
+	exchange(session, '第一问', '第一答');
+	exchange(session, '第二问', '第二答');
+	session.append('user/message', user('第三问'), { surfaceOp: 'append' });
+	await h.ctx.get('compaction').compactNow({ session }, new AbortController().signal);
+	exchange(session, '第四问', '第四答');
+	exchange(session, '第五问', '第五答');
+	session.append('user/message', user('第六问'), { surfaceOp: 'append' });
+	await h.ctx.get('compaction').compactNow({ session }, new AbortController().signal);
+	const db = h.open();
+	const a2 = db.prepare("SELECT * FROM arc_ref WHERE session_id = 's34' ORDER BY id").all()[1];
+	const before = await expand(h, `A${a2.id}`, 's34');
+	check('删除前取回是完整的', before.includes('第五答') && !before.includes('不完整'));
+
+	// 1) 指针行过期被清掉（它落在 A2 区间内）——归档少一行，必须报残缺。
+	const pointerSeq = db.prepare("SELECT seq FROM arc_event WHERE session_id = 's34' AND type = 'user/message' AND body LIKE '%compact-checkpoint%' AND seq BETWEEN ? AND ?").get(a2.start_seq, a2.end_seq)?.seq;
+	check('A2 区间里确实有指针行', pointerSeq !== void 0, String(pointerSeq));
+	db.prepare('DELETE FROM arc_event WHERE session_id = ? AND seq = ?').run('s34', pointerSeq);
+	db.close();
+	const shrunk = await expand(h, `A${a2.id}`, 's34');
+	check('指针行被清后明确报不完整', shrunk.includes('不完整') && shrunk.includes(`${a2.events - 1}/${a2.events}`), shrunk.split('\n')[0]);
+
+	// 2) 原始事件过期同理：不允许静默少给一段。
+	const db2 = h.open();
+	const a1 = db2.prepare("SELECT * FROM arc_ref WHERE session_id = 's34' ORDER BY id").get();
+	db2.prepare('DELETE FROM arc_event WHERE session_id = ? AND seq = ?').run('s34', a1.start_seq);
+	db2.close();
+	const missing = await expand(h, `A${a1.id}`, 's34');
+	check('原始行被清后明确报不完整', missing.includes('不完整'), missing.split('\n')[0]);
 }
 
 console.log(`\n${pass} PASS / ${fail} FAIL`);
