@@ -123,9 +123,15 @@ function reviewClaim(input) {
 function requestDeletion(input) {
 	const { store, config, identity, actor, now } = input;
 	if (identity.role === "visitor") {
+		/*
+		* 先清派生层再清 L0：`purgeIdentityLayers` 会删归档事件并返回条数，
+		* 而 `deleteL0ForIdentity` 也会顺手清归档。反过来写的话，审计里的
+		* `archive` 恒为 0——删过了但报告说没删，正是这个项目最怕的那种
+		* 「数字看起来正常、事情已经发生」。
+		*/
+		const rest = store.purgeIdentityLayers(identity.id);
 		const l0 = store.deleteL0ForIdentity(identity.id);
 		const facts$1 = input.keepFacts === true ? markVisitorFacts(store, identity.id, now) : store.deleteFactsForIdentity(identity.id);
-		const rest = store.purgeIdentityLayers(identity.id);
 		store.audit(actor, "identity.erase", "identity", identity.id, {
 			mode: "immediate",
 			l0,
@@ -147,6 +153,11 @@ function requestDeletion(input) {
 		updatedAt: now
 	});
 	store.db.prepare("UPDATE l0 SET purge_at = ? WHERE identity_id = ?").run(deadline, identity.id);
+	/*
+	* 归档跟着同一条时间线，且**不把更早的期限推后**：访客的 6 小时可能早于
+	* 冷静期，覆盖成更晚的时间等于把已核定的删除延后。
+	*/
+	const archive = Number(store.db.prepare("UPDATE arc_event SET purge_at = ? WHERE identity_id = ? AND (purge_at IS NULL OR purge_at > ?)").run(deadline, identity.id, deadline).changes);
 	store.upsertIdentity({
 		...identity,
 		metadata: {
@@ -155,11 +166,15 @@ function requestDeletion(input) {
 			deletionDeadline: deadline
 		}
 	});
-	store.audit(actor, "identity.delete.schedule", "identity", identity.id, { deadline }, now);
+	store.audit(actor, "identity.delete.schedule", "identity", identity.id, {
+		deadline,
+		archive
+	}, now);
 	return {
 		mode: "grace",
 		l0: 0,
-		facts: facts.length
+		facts: facts.length,
+		archive
 	};
 }
 /** Mark a visitor's facts as retained-but-dimmed instead of deleting them (Q20). */

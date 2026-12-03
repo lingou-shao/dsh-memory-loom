@@ -2,6 +2,16 @@
 function defaultEngineConfig() {
 	return {
 		locale: "zh",
+		/*
+		* Raw event archive (v11). Separate from `capture`: that one only says
+		* "don't write L0", and turning it off is not a request to throw the
+		* original events away. On by default — the point of this layer is that
+		* the default install can replay what happened.
+		*/
+		archive: {
+			enabled: true,
+			maxEventChars: 0
+		},
 		decay: {
 			d: 1,
 			sInitial: 30,

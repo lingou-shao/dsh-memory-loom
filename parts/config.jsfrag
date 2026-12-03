@@ -80,6 +80,25 @@ const Config$1 = z.object({
 	timezone: z.string().default(""),
 	capture: z.boolean().default(true),
 	/**
+	* Raw event archive (v11).
+	*
+	* Separate from `capture` on purpose: `capture: false` means "don't write
+	* L0", not "don't keep the original events". Turning this off stops the
+	* archive without touching the tables — an empty table costs nothing, and
+	* reopening the switch must not lose what is already there.
+	*/
+	archive: z.object({
+		enabled: z.boolean().default(defaults.archive.enabled),
+		/**
+		* Per-event cap in characters. `0` stores the event verbatim.
+		*
+		* When set, `body` becomes `{__truncated, chars, head}` rather than a
+		* chopped string, so the column is always valid JSON and a reader never
+		* has to guess whether the tail is missing.
+		*/
+		maxEventChars: z.natural().default(defaults.archive.maxEventChars)
+	}),
+	/**
 	* Prefix every tool name carries. `memory_` is the ecosystem's de-facto
 	* standard, which is exactly why it collides: at least four other memory
 	* plugins ship `memory_search` / `memory_write` / `memory_forget`. The host

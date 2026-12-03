@@ -2,5 +2,6 @@ import z from "@deepseek-ai/schemastery";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { createHash } from "node:crypto";
 import { defineTool } from "@deepseek-ai/dsh-tools";
 

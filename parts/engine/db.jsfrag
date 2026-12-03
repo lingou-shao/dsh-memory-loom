@@ -1,5 +1,5 @@
 /** Monotonic on-disk schema version. */
-const SCHEMA_VERSION = 10;
+const SCHEMA_VERSION = 11;
 /**
 * 这份代码自己的版本号，不是磁盘上那个包的版本号。
 *
@@ -443,6 +443,75 @@ const SCHEMA = `
     error TEXT
   );
   CREATE INDEX IF NOT EXISTS traces_at ON traces(at DESC);
+
+  /*
+   * 上下文事件归档（v11）。与 L0 并列，不是它的一列：l0.role 只允许
+   * user/assistant（工具调用写不进去）、文本已被脱敏与截断、而且会被整合消费
+   * 掉。归档只负责「原始事件可重放」，L0 继续做它原来那件事。
+   *
+   * 只加表，不 ALTER 既有表：旧库打开时 db.exec(SCHEMA) 会把它们建出来，
+   * 不需要 ensureColumn，也不需要一份「v11 迁移」。
+   *
+   * type 不做白名单：DSH 声明了 14 种，插件还能追加（compaction/start /
+   * compaction/end），枚举写死会在压缩开始时静默丢事件。
+   */
+  CREATE TABLE IF NOT EXISTS arc_event (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id TEXT NOT NULL,
+    identity_id TEXT NOT NULL,
+    seq INTEGER NOT NULL,
+    type TEXT NOT NULL,
+    time INTEGER NOT NULL,
+    turn INTEGER,
+    step INTEGER,
+    role TEXT,
+    call_id TEXT,
+    body TEXT NOT NULL,
+    body_bytes INTEGER NOT NULL,
+    fidelity TEXT NOT NULL DEFAULT 'exact',
+    ignorable INTEGER NOT NULL DEFAULT 0,
+    digest TEXT NOT NULL,
+    purge_at INTEGER,
+    captured_at INTEGER NOT NULL,
+    UNIQUE (session_id, seq)
+  );
+  CREATE INDEX IF NOT EXISTS arc_event_session ON arc_event(session_id, seq);
+  CREATE INDEX IF NOT EXISTS arc_event_type ON arc_event(type);
+  CREATE INDEX IF NOT EXISTS arc_event_purge ON arc_event(purge_at);
+
+  CREATE TABLE IF NOT EXISTS arc_tool (
+    session_id TEXT NOT NULL,
+    call_id TEXT NOT NULL,
+    turn INTEGER,
+    step INTEGER,
+    name TEXT NOT NULL,
+    args TEXT NOT NULL,
+    call_seq INTEGER NOT NULL,
+    call_time INTEGER,
+    result_seq INTEGER,
+    result_time INTEGER,
+    result TEXT,
+    is_error INTEGER NOT NULL DEFAULT 0,
+    error_name TEXT,
+    error_code TEXT,
+    error_reason TEXT,
+    meta TEXT,
+    fidelity TEXT NOT NULL DEFAULT 'exact',
+    PRIMARY KEY (session_id, call_id)
+  );
+  CREATE INDEX IF NOT EXISTS arc_tool_call_seq ON arc_tool(session_id, call_seq);
+
+  /*
+   * 事件 ↔ L0 的映射。l0.event_id 已经被 L2 的事件摘要占用，不能复用，
+   * 所以单开一张链接表。ON DELETE CASCADE 让 L0 被清理时链接自动消失。
+   */
+  CREATE TABLE IF NOT EXISTS arc_l0 (
+    session_id TEXT NOT NULL,
+    seq INTEGER NOT NULL,
+    l0_id INTEGER NOT NULL REFERENCES l0(id) ON DELETE CASCADE,
+    PRIMARY KEY (session_id, seq)
+  );
+  CREATE INDEX IF NOT EXISTS arc_l0_l0 ON arc_l0(l0_id);
 `;
 /**
 * Open (creating if absent) the store and apply the schema.

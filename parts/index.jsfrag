@@ -323,6 +323,20 @@ function apply(ctx, config) {
 		const sessionId = String(session.id);
 		const kind = event.type;
 		try {
+			/*
+			* 归档在所有分支之前。`turn/start`、`compaction/start`、
+			* `request/header` 这些下面会 return 掉的事件也要落库——它们是
+			* 重建会话的一部分，不是噪声。
+			*
+			* 失败只 warn，且**不进外层 try**：写归档失败必须继续写 L0，否则
+			* 一个坏掉的归档会连带把记忆捕获停掉。日志里只带
+			* session/type/seq 与截断后的错误消息，绝不带事件体。
+			*/
+			if (config.archive.enabled) try {
+				engine.captureEvent(sessionId, event);
+			} catch (error) {
+				logger.warn(`archive failed for ${sessionId}/${event.type}/${event.seq}: ${clip(String(error?.message ?? error), 200)}`);
+			}
 			if (event.type === "turn/start") {
 				turns.set(sessionId, event.data.turn);
 				return;
@@ -342,7 +356,7 @@ function apply(ctx, config) {
 				if (message.source?.kind !== "user") return;
 				const text = textOf(message.content);
 				if (text.length === 0) return;
-				engine.recordMessage({
+				const id = engine.recordMessage({
 					sessionId,
 					turn: turns.get(sessionId) ?? 0,
 					role: "user",
@@ -350,13 +364,15 @@ function apply(ctx, config) {
 					timezone,
 					createdAt: event.time
 				});
+				// -1 = 清洗后为空，那一轮没有 L0 行，也就没有可建立的映射
+				if (id > 0) engine.linkArchive(sessionId, event.seq, id);
 				return;
 			}
 			if (event.type === "assistant/message") {
 				const data = event.data;
 				const text = textOf(data.message.content);
 				if (text.length === 0) return;
-				engine.recordMessage({
+				const id = engine.recordMessage({
 					sessionId,
 					turn: data.turn,
 					role: "assistant",
@@ -364,6 +380,7 @@ function apply(ctx, config) {
 					timezone,
 					createdAt: event.time
 				});
+				if (id > 0) engine.linkArchive(sessionId, event.seq, id);
 			}
 		} catch (error) {
 			logger.warn(`capture failed for ${sessionId}/${event.type}: ${String(error)}`);

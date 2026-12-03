@@ -139,6 +139,42 @@ var MemoryEngine = class MemoryEngine {
 		return this.store.getSession(sessionId)?.timezone ?? this.#timezones.get(sessionId) ?? this.#timezone;
 	}
 	/**
+	* Archive one raw session event (v11).
+	*
+	* Throws on failure; the caller is the `session/event` handler, which wraps
+	* this in its own try/catch and only warns. That split is deliberate: the
+	* engine must not decide that a broken archive is harmless, and the handler
+	* must not let it break memory capture.
+	* @param sessionId - session.
+	* @param event - the SessionEvent.
+	* @returns the new archive row id, or 0 when already present.
+	*/
+	captureEvent(sessionId, event) {
+		return captureEvent(this.store, this.config, sessionId, event, this.now());
+	}
+	/**
+	* Link an archived event to the L0 row it produced.
+	* @param sessionId - session.
+	* @param seq - the event's seq.
+	* @param l0Id - the L0 row id.
+	* @returns whether a new link was written.
+	*/
+	linkArchive(sessionId, seq, l0Id) {
+		return linkArchive(this.store, sessionId, seq, l0Id);
+	}
+	/** Read-only archive report; no event text is ever included. */
+	archiveVerify(options = {}) {
+		return archiveVerify(this.store, options);
+	}
+	/**
+	* Replayable export of one session's events.
+	* @param sessionId - session.
+	* @returns events in seq order.
+	*/
+	exportSession(sessionId) {
+		return exportSession(this.store, sessionId);
+	}
+	/**
 	* Append one conversation message to L0.
 	* @param input - which session and turn, the role, and the text.
 	* @returns the L0 row id.

@@ -1699,6 +1699,26 @@ function diagnose(deps, sessionId) {
 		const root = engine.diaryMirror?.root;
 		if (typeof root === "string" && root.length > 0) info("日记目录", root);
 	} catch {}
+	/*
+	* 归档（v11）。只报计数、字节与区间，**不打印任何事件原文**：这份报告会
+	* 进对话，贴一段原文进去等于绕过所有清除路径——归档是唯一保存原文的地方。
+	* 缺口按「数据不在」报，无法归属按「数据在、但不知道是谁的」报，两件事不
+	* 合并成一个数字。
+	*/
+	try {
+		const archive = engine.archiveVerify({ digestCap: 500 });
+		if (archive.events === 0) info("归档", config.archive.enabled ? "还没有事件" : "已关闭（archive.enabled=false）");
+		else {
+			const pairing = archive.tools.calls === 0 ? "—" : `${archive.tools.paired}/${archive.tools.calls}`;
+			const detail = `${archive.events} 事件 · ${humanSize(archive.bytes)} · seq ${archive.seq.min}–${archive.seq.max} · 工具配对 ${pairing} · 无法归属 ${archive.unattributed}`;
+			const lossy = archive.fidelity.truncated + archive.fidelity.unserializable;
+			const thumb = lossy === 0 ? "" : ` · 非完整 ${lossy}（截断 ${archive.fidelity.truncated} / 无法序列化 ${archive.fidelity.unserializable}）`;
+			if (archive.seq.count === 0 && archive.digest.mismatched.length === 0) info("归档", detail + thumb);
+			else bad("归档", `${detail}${thumb} · 缺口 ${archive.seq.count} 处 · 摘要不符 ${archive.digest.mismatched.length} 条${archive.digest.capped ? "（只查了前 500 行）" : ""}`, "归档有缺口或摘要不符：缺口多半是 L0 被清理而归档没跟上，摘要不符说明行被改过。先复制一份 loom.db 留底再查。");
+		}
+	} catch (error) {
+		info("归档", `读不到：${clip(String(error?.message ?? error), 120)}`);
+	}
 	lines.push("", problems === 0 ? "结论：未发现故障 —— 库可读，三块 prompt 本轮都正常。" : `结论：发现 ${problems} 处问题。`);
 	if (problems > 0) lines.push(`下一步：${hints.length > 0 ? [...new Set(hints)].slice(0, 2).map((hint) => hint.replace(/。$/u, "")).join("；") + "。" : "把这份报告整段发给维护者。"}`);
 	return lines.join("\n");
