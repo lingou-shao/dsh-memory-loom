@@ -51,6 +51,15 @@ jobs:
       - name: 自检
         run: npm test
 
+      - name: 归档与压缩后端回归
+        # 这两套要真的 cordis / SessionStore / ToolRuntime，`npm test` 里的 selftest 只测索引层，
+        # 所以单列一步。archive-01 守 `fidelity=exact` 的语义边界（结构往返、什么算有损）；
+        # arc02 守 ARC-02 的准入与注册状态（含延后注册的待注册窗口与抢槽位失败）。
+        # 其余 test/*.mjs 是历史实验脚本，有各自的读数依赖，仍不进 CI。
+        run: |
+          node test/archive-01.mjs
+          node test/arc02.mjs
+
       - name: 端到端探针
         # 68 个脚本（62 探针 + 6 场景），每个独立建库、跑完自己删；harness.mjs 是脚手架不是用例。
         # 不 fail-fast：一次把坏的全看完，比修一个跑一次快。

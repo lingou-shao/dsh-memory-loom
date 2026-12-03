@@ -530,5 +530,67 @@ console.log('\n== 18. 两条删除路径都覆盖归档 ==');
 	check('冷静期审计带 archive 计数', Number(schedule?.archive) === 1, JSON.stringify(schedule));
 }
 
+/* ══ §19 exact 必须真的结构往返 ═════════════════════════════════ */
+
+console.log('\n== 19. fidelity=exact 的结构往返 ==');
+{
+	const { handlers, dbPath, tools } = boot({ capture: false });
+	/*
+	* 每一条都是 `JSON.stringify` **不报错**但会改结构的值。以前这些都会落成
+	* `exact`（判定只看有没有抛错），于是 `exportSession` 导出的「原文」和模型
+	* 真正看过的东西不是同一个结构，ARC-02 还会据此卸载整段区间。
+	*/
+	const lossy = [
+		['Map', { value: new Map([['k', 'v']]) }, 'map'],
+		['Set', { value: new Set([1, 2]) }, 'set'],
+		['对象里的 undefined（整键消失）', { value: undefined, keep: 1 }, 'undefined'],
+		['数组里的 undefined（变 null）', { value: [1, undefined, 2] }, 'undefined'],
+		['NaN', { value: Number.NaN }, 'number:non-finite'],
+		['Infinity', { value: Number.POSITIVE_INFINITY }, 'number:non-finite'],
+		['-0', { value: -0 }, 'number:-0'],
+		['Date（变字符串）', { value: new Date(0) }, 'date'],
+		['数组空位（变 null）', { value: [, 1] }, 'array:hole'],
+		['类实例（丢原型）', { value: new (class Point { constructor() { this.x = 1; } })() }, 'class:Point'],
+		['函数值（整键消失）', { value: () => 1 }, 'function'],
+		['Symbol 值（整键消失）', { value: Symbol('x') }, 'symbol'],
+		['Symbol 键（整键消失）', { [Symbol('k')]: 1, keep: 2 }, 'symbol-key'],
+		['RegExp（变空对象）', { value: /x/u }, 'regexp'],
+		['自定义 toJSON（自定义变换）', { value: { toJSON: () => 1 } }, 'toJSON'],
+		['嵌套 Map', { outer: [{ inner: new Map() }] }, 'map']
+	];
+	let seq = 1;
+	for (const [, data] of lossy) fire(handlers, 's1', event(seq++, 'step/start', data, 1e3 + seq));
+	const good = {
+		turn: 1,
+		text: '普通文本',
+		list: [1, 'a', true, null],
+		nested: { ok: false, zero: 0, empty: '' }
+	};
+	fire(handlers, 's1', event(seq++, 'step/start', good, 2e3));
+	const rows = query(dbPath, 'SELECT seq, body, fidelity FROM arc_event ORDER BY seq');
+	check('有损载荷全部入库（不留 seq 缺口）', rows.length === lossy.length + 1);
+	const bad = rows.filter((row) => row.fidelity !== 'exact');
+	check('有损载荷一律不标 exact', bad.length === lossy.length, rows.map((row) => row.fidelity).join(','));
+	let reasonsOk = true;
+	for (let index = 0; index < lossy.length; index++) {
+		let reason = '';
+		try {
+			reason = String(JSON.parse(rows[index].body).reason ?? '');
+		} catch {
+			reason = '';
+		}
+		if (!reason.includes(lossy[index][2])) {
+			reasonsOk = false;
+			console.log(`     ${lossy[index][0]}：期望含 ${lossy[index][2]}，实际 ${reason}`);
+		}
+	}
+	check('每一条都写清了是哪一种有损', reasonsOk);
+	const clean = rows[rows.length - 1];
+	check('普通 JSON 载荷仍是 exact', clean.fidelity === 'exact');
+	check('exact 行能解析且与原文同构', JSON.stringify(JSON.parse(clean.body)) === JSON.stringify(good));
+	const report = await tools.get('memory_doctor').execute({}, { agent: { id: 's1' } });
+	check('doctor 把有损算进「非完整」', (report.split('\n').find((line) => line.includes('归档')) ?? '').includes(`无法序列化 ${lossy.length}`));
+}
+
 console.log(`\n结果：${pass} PASS / ${fail} FAIL`);
 process.exit(fail === 0 ? 0 : 1);

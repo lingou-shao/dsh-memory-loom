@@ -33,7 +33,14 @@
  *   §19 注册失败：不误报为已接管
  *   §20 恢复步骤写进了文档，五步齐全
  *   §21 重复卸载：第二次没有新区间，返回 null
- *   §22 库形状：arc_ref 存在、schema v12
+ *   §22 自动路径（turn 内、只压已闭合的历史）
+ *   §23 指定区间只认安全前缀
+ *   §24 第二次卸载（指针在前、seq 倒挂）
+ *   §25 有损载荷（Map 等）不进入卸载准入
+ *   §26 延迟注册的待注册窗口：doctor 不报已接管
+ *   §27 槽位空着但别人随后注册：报占用者
+ *   §28 抢槽位失败（provide 抛错且槽位已被占）：不报自己
+ *   §29 归档关闭 / takeOver=false：不注册，doctor 说清原因
  *
  *   node test/arc02.mjs
  */
@@ -78,6 +85,8 @@ class BasicCompactionEngine {
 		throw new Error('not implemented');
 	}
 }
+/** 名字里没有 `Basic` 的第三方实现：doctor 不能猜成 official-basic。 */
+class ThirdPartyEngine extends BasicCompactionEngine {}
 
 /**
  * 起一个宿主：真 Context、真 SessionStore、真工具注册表，装本插件。
@@ -86,8 +95,9 @@ class BasicCompactionEngine {
  * @param {(ctx: Context) => void} [options.prepare] 装插件之前动 ctx（例如先占槽位）。
  * @param {(ctx: Context) => void} [options.before] 装插件之前改 ctx 方法（例如让 provide 抛错）。
  * @param {(config: object) => void} [options.configure] 改插件配置。
+ * @param {boolean} [options.wait] 是否等注册那一拍（默认等；测待注册窗口时传 false）。
  */
-async function host({ arc02, prepare, before, configure } = {}) {
+async function host({ arc02, prepare, before, configure, wait = true } = {}) {
 	const dir = mkdtempSync(join(tmpdir(), 'arc02-'));
 	const dbPath = join(dir, 'loom.db');
 	const ctx = new Context();
@@ -110,7 +120,7 @@ async function host({ arc02, prepare, before, configure } = {}) {
 		Config: loom.Config,
 		inject: loom.inject
 	}, options);
-	await sleep(260);
+	await (wait ? sleep(260) : Promise.resolve());
 	return {
 		ctx,
 		fork,
@@ -505,6 +515,10 @@ console.log('\nsection 18 卸载后恢复官方 basic');
 		h.ctx.provide('compaction', restored);
 	} catch {}
 	check('官方 basic 可以独占注册', h.ctx.get('compaction') === restored);
+	/*
+	* 这里不查 doctor：卸载后工具也一起撤了，`memory_doctor` 不再可用——这正是
+	* 「卸载后不能声称 doctor 还能用」那条边界，不能靠调它来验证。
+	*/
 }
 
 /* ── §19 注册失败 ───────────────────────────────────────────────── */
@@ -625,6 +639,122 @@ console.log('\nsection 24 第二次卸载（指针在前、seq 倒挂）');
 	db.close();
 	const text = await expand(h, `A${refs[1].id}`);
 	check('倒挂区间也取得回来', text.includes('第三问') && text.includes('第五答'));
+}
+
+/* ── §25 有损载荷进不了日志 ─────────────────────────────────────── */
+console.log('\nsection 25 有损载荷在宿主入口就被拒绝');
+{
+	const h = await host();
+	const session = h.session('s25');
+	exchange(session, '第一问', '第一答');
+	/*
+	* 本机这版宿主的 `session.append` 已经用同一套规则（Map/Set/Date/undefined/
+	* NaN/空位/类实例/循环）卡住载荷，所以真实会话里根本不存在「有损事件被归档」。
+	* 归档侧仍然自己判一遍：旧版本宿主、重放的历史日志都不经过这个入口，而
+	* ARC-02 的准入只认 `fidelity`，不能靠上游的版本行为背书。
+	*/
+	const cases = [
+		['Map', { meta: new Map([['k', 'v']]) }],
+		['Set', { meta: new Set([1]) }],
+		['对象里的 undefined', { meta: { x: undefined } }],
+		['数组里的 undefined', { meta: { list: [1, undefined] } }],
+		['Date', { meta: { at: new Date(0) } }],
+		['NaN', { meta: { n: Number.NaN } }],
+		['数组空位', { meta: { list: [, 1] } }],
+		['类实例', { meta: new (class Point { constructor() { this.x = 1; } })() }]
+	];
+	let rejected = 0;
+	for (const [label, extra] of cases) {
+		let error = null;
+		try {
+			session.append('user/message', {
+				content: [{ type: 'text', text: label }],
+				source: { kind: 'user' },
+				...extra
+			}, { surfaceOp: 'append' });
+		} catch (caught) {
+			error = caught;
+		}
+		const ok = error !== null && /non-JSON-serializable/u.test(String(error.message));
+		if (ok) rejected++;
+		check(`宿主拒绝 ${label}`, ok, error === null ? '没有拒绝' : String(error.message).slice(0, 80));
+	}
+	check('八类有损载荷一条都没进日志', rejected === cases.length, `${rejected}/${cases.length}`);
+	const db = h.open();
+	check('归档也没有多出行', db.prepare("SELECT COUNT(*) AS n FROM arc_event WHERE session_id = 's25'").get().n === 2);
+	check('归档里没有非 exact 行', db.prepare("SELECT COUNT(*) AS n FROM arc_event WHERE session_id = 's25' AND fidelity <> 'exact'").get().n === 0);
+	db.close();
+	check('surface 仍是两问两答', surfaceOf(session).length === 2, surfaceOf(session).join(','));
+}
+
+/* ── §26 待注册窗口 ─────────────────────────────────────────────── */
+console.log('\nsection 26 延迟注册：待注册窗口');
+{
+	const h = await host({ wait: false });
+	check('这一拍槽位确实是空的', h.ctx.get('compaction') === undefined);
+	const line = arc02Line(await doctor(h));
+	check('待注册不报已接管', !line.includes('loom-arc02'), line.trim());
+	check('待注册说明是排期，不是故障', line.includes('排期'), line.trim());
+	check('不报成 ✗', line.includes('·'), line.trim());
+	await sleep(160);
+	const after = arc02Line(await doctor(h));
+	check('一拍之后如实报接管', after.includes('loom-arc02'), after.trim());
+	check('槽位里确实是本插件', typeof h.ctx.get('compaction')?.compactNow === 'function');
+}
+
+/* ── §27 槽位空着但别人随后注册 ─────────────────────────────────── */
+console.log('\nsection 27 注册竞争：别人先落座');
+{
+	const h = await host({ wait: false });
+	const other = new ThirdPartyEngine();
+	// 在我们的延后一拍里坐进去：这正是「槽位为空、但其他 backend 随后注册」。
+	h.ctx.provide('compaction', other);
+	await sleep(160);
+	check('槽位是别人的', h.ctx.get('compaction') === other);
+	const line = arc02Line(await doctor(h));
+	check('报占用者是第三方实现', line.includes('其他实现'), line.trim());
+	check('不猜成 official-basic', !line.includes('official-basic'), line.trim());
+	check('不报已接管', !line.includes('loom-arc02'), line.trim());
+	check('插件照常工作', typeof h.tool('memory_search')?.execute === 'function');
+}
+
+/* ── §28 抢槽位失败且槽位已被占 ─────────────────────────────────── */
+console.log('\nsection 28 注册竞争：provide 抛错但槽位已被占');
+{
+	const other = new BasicCompactionEngine();
+	const h = await host({
+		wait: false,
+		before: (ctx) => {
+			const real = ctx.provide.bind(ctx);
+			ctx.provide = (name, impl) => {
+				// 对手在这一瞬间先拿到名字，我们随后再 provide 必然抛错。
+				real(name, other);
+				throw new Error('already provided');
+			};
+		}
+	});
+	await sleep(160);
+	check('对手留在槽位', h.ctx.get('compaction') === other);
+	const line = arc02Line(await doctor(h));
+	check('如实报 official-basic', line.includes('official-basic'), line.trim());
+	check('不把自己报成已接管', !line.includes('loom-arc02'), line.trim());
+}
+
+/* ── §29 归档关闭 / takeOver=false ──────────────────────────────── */
+console.log('\nsection 29 归档关闭与 takeOver=false');
+{
+	const h = await host({ configure: (options) => { options.archive = { enabled: false }; } });
+	check('归档关闭时不注册', h.ctx.get('compaction') === undefined);
+	const line = arc02Line(await doctor(h));
+	check('doctor 说明是归档关闭', line.includes('归档关闭'), line.trim());
+	check('不报已接管', !line.includes('loom-arc02'), line.trim());
+}
+{
+	const h = await host({ arc02: { takeOver: false } });
+	check('takeOver=false 不注册', h.ctx.get('compaction') === undefined);
+	const line = arc02Line(await doctor(h));
+	check('doctor 说明不接管', line.includes('arc02.takeOver=false'), line.trim());
+	check('不报已接管', !line.includes('loom-arc02'), line.trim());
 }
 
 console.log(`\n${pass} PASS / ${fail} FAIL`);

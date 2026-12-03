@@ -8,11 +8,16 @@
 * limits, and the first one alone makes tool traffic unstorable.
 *
 * The contract is narrower than "lossless", and the difference matters:
-* `JSON.stringify` / `JSON.parse` round-trips the *structure* (same keys, same
-* nesting, same array order), not the bytes — not whitespace, not key order,
-* not `1e3` vs `1000`, and it throws outright on `BigInt` and cycles. So
-* `fidelity` is three-valued and every non-`exact` row says so instead of
-* pretending. `exportSession` is the only reader that emits original text.
+* `JSON.stringify` / `JSON.parse` round-trips the *structure* of plain JSON
+* values (same keys, same nesting, same array order), not the bytes — not
+* whitespace, not key order, not `1e3` vs `1000`. But "stringify didn't throw"
+* is **not** proof of that: it silently turns `Map`/`Set` into `{}`, drops
+* object members whose value is `undefined`, turns array holes and
+* `NaN`/`Infinity` into `null`, `Date` into a string and `-0` into `0`, and it
+* throws on `BigInt` and cycles. So `exact` is only written after
+* `archiveSerialize` has verified the round trip value by value; everything
+* else is stored as `unserializable` with the reason instead of pretending.
+* `exportSession` is the only reader that emits original text.
 */
 
 /** `fidelity` values. Only `exact` rows take part in the round-trip check. */
@@ -105,21 +110,128 @@ function archiveDigestOf(type, seq, time, ignorable, body) {
 function archiveReasonOf(error) {
 	return clip(String(error?.message ?? error), 160);
 }
+/** Depth limit for the two structural walks: beyond it nothing is provable. */
+const ARCHIVE_JSON_MAX_DEPTH = 64;
 /**
-* Serialize one event payload, saying honestly what happened.
+* The first place JSON would change the value, as a short reason; `""` means
+* the value survives a round trip unchanged.
 *
-* A failed serialization still stores a row: dropping the event would leave a
-* `seq` gap, and a gap is indistinguishable from "this row was deleted" in
-* every report we have. The wrapper keeps `body` valid JSON so no reader has to
-* handle a half-written string.
-* @param data - event payload.
-* @param maxChars - truncation cap, 0 = none.
-* @returns body text and its fidelity.
+* This is not defensive coding, it is the definition of `exact`. None of these
+* cases throw: `Map`/`Set` become `{}`, an object member holding `undefined`
+* disappears, `NaN`/`Infinity` become `null`, `Date` becomes a string, `-0`
+* becomes `0`. Any one of them means `body` cannot rebuild the original value,
+* so labelling the row `exact` would be a lie — and ARC-02 would unload a range
+* whose text it cannot reproduce.
+* @param value - the value about to be serialized.
+* @param seen - objects on the current path (cycle detection, not a global set:
+*   the same object appearing twice is not a cycle).
+* @param depth - current depth.
+* @returns empty string, or a short reason safe to store in the audit log.
 */
-function archiveBodyOf(data, maxChars) {
+function archiveJsonLossOf(value, seen = new Set(), depth = 0) {
+	if (depth > ARCHIVE_JSON_MAX_DEPTH) return "depth";
+	const kind = typeof value;
+	if (kind === "string" || kind === "boolean") return "";
+	if (kind === "number") {
+		if (!Number.isFinite(value)) return "number:non-finite";
+		return Object.is(value, -0) ? "number:-0" : "";
+	}
+	if (kind !== "object") return kind;
+	if (value === null) return "";
+	if (seen.has(value)) return "cycle";
+	seen.add(value);
+	try {
+		if (Array.isArray(value)) {
+			// 空位（`[,1]` 的第一个元素）会被写成 `null`，长度却不变。
+			for (let index = 0; index < value.length; index++) {
+				if (!(index in value)) return "array:hole";
+				const loss = archiveJsonLossOf(value[index], seen, depth + 1);
+				if (loss.length > 0) return loss;
+			}
+			// 数组上的非下标属性 JSON 一个都不写。
+			if (Object.keys(value).length !== value.length) return "array:extra";
+			return "";
+		}
+		const proto = Object.getPrototypeOf(value);
+		if (proto !== Object.prototype && proto !== null) {
+			if (value instanceof Map) return "map";
+			if (value instanceof Set) return "set";
+			if (value instanceof Date) return "date";
+			if (value instanceof RegExp) return "regexp";
+			if (value instanceof Error) return "error";
+			if (ArrayBuffer.isView(value) || value instanceof ArrayBuffer) return "binary";
+			const name = value?.constructor?.name;
+			return `class:${typeof name === "string" && name.length > 0 ? name : "anonymous"}`;
+		}
+		if (typeof value.toJSON === "function") return "toJSON";
+		for (const key of Object.keys(value)) {
+			const loss = archiveJsonLossOf(value[key], seen, depth + 1);
+			if (loss.length > 0) return loss;
+		}
+		for (const symbol of Object.getOwnPropertySymbols(value)) if (Object.prototype.propertyIsEnumerable.call(value, symbol)) return "symbol-key";
+		return "";
+	} finally {
+		seen.delete(value);
+	}
+}
+/**
+* Whether two values have the same JSON structure.
+*
+* The second half of the proof: the loss scan knows the known traps, this
+* compares what actually came back out of `JSON.parse` with what went in. A
+* future transform (a `toJSON` on a prototype from another realm, a Proxy that
+* lies to `Object.keys`) is caught here even though no rule above knows it.
+* @param left - original value.
+* @param right - parsed value.
+* @param depth - current depth.
+* @returns whether they are structurally identical.
+*/
+function archiveSameStructure(left, right, depth = 0) {
+	if (depth > ARCHIVE_JSON_MAX_DEPTH) return false;
+	if (left === null || right === null) return left === right;
+	if (typeof left !== typeof right) return false;
+	if (typeof left !== "object") return left === right;
+	if (Array.isArray(left) !== Array.isArray(right)) return false;
+	if (Array.isArray(left)) {
+		if (left.length !== right.length) return false;
+		for (let index = 0; index < left.length; index++) if (!archiveSameStructure(left[index], right[index], depth + 1)) return false;
+		return true;
+	}
+	const leftKeys = Object.keys(left).sort();
+	const rightKeys = Object.keys(right).sort();
+	if (leftKeys.length !== rightKeys.length) return false;
+	for (let index = 0; index < leftKeys.length; index++) {
+		if (leftKeys[index] !== rightKeys[index]) return false;
+		if (!archiveSameStructure(left[leftKeys[index]], right[leftKeys[index]], depth + 1)) return false;
+	}
+	return true;
+}
+/**
+* Serialize one payload, and say honestly whether it can be rebuilt.
+*
+* The negative branch still returns valid JSON: the row must exist (dropping
+* the event leaves a `seq` gap, and a gap is indistinguishable from "deleted"
+* in every report we have), and no reader should have to handle a half-written
+* string.
+* @param value - payload.
+* @returns body text, fidelity, and the reason when it is not `exact`.
+*/
+function archiveSerialize(value) {
+	const loss = archiveJsonLossOf(value);
+	if (loss.length > 0) {
+		const reason = `JSON 无法无损表示：${loss}`;
+		return {
+			body: JSON.stringify({
+				__unserializable: true,
+				reason
+			}),
+			fidelity: ARCHIVE_UNSERIALIZABLE,
+			reason
+		};
+	}
 	let json;
 	try {
-		json = JSON.stringify(data ?? null);
+		json = JSON.stringify(value);
 	} catch (error) {
 		return {
 			body: JSON.stringify({
@@ -130,26 +242,54 @@ function archiveBodyOf(data, maxChars) {
 			reason: archiveReasonOf(error)
 		};
 	}
-	// `JSON.stringify(undefined)` is `undefined`, not a string; `?? null` above
-	// covers it, this is the belt for a payload that stringifies to nothing.
-	if (typeof json !== "string") return {
-		body: "null",
-		fidelity: ARCHIVE_EXACT,
-		reason: ""
-	};
-	if (maxChars > 0 && json.length > maxChars) return {
-		body: JSON.stringify({
-			__truncated: true,
-			chars: json.length,
-			head: json.slice(0, maxChars)
-		}),
-		fidelity: ARCHIVE_TRUNCATED
-	};
+	// `JSON.stringify(undefined)` is `undefined`, not a string.
+	let shape;
+	let parsed = typeof json === "string";
+	if (parsed) try {
+		shape = JSON.parse(json);
+	} catch {
+		parsed = false;
+	}
+	if (!parsed || !archiveSameStructure(value, shape)) {
+		const reason = "JSON 无法无损表示：round-trip";
+		return {
+			body: JSON.stringify({
+				__unserializable: true,
+				reason
+			}),
+			fidelity: ARCHIVE_UNSERIALIZABLE,
+			reason
+		};
+	}
 	return {
 		body: json,
 		fidelity: ARCHIVE_EXACT,
 		reason: ""
 	};
+}
+/**
+* Serialize one event payload, applying the per-event cap.
+*
+* A failed serialization still stores a row: dropping the event would leave a
+* `seq` gap, and a gap is indistinguishable from "this row was deleted" in
+* every report we have. The wrapper keeps `body` valid JSON so no reader has to
+* handle a half-written string.
+* @param data - event payload.
+* @param maxChars - truncation cap, 0 = none.
+* @returns body text and its fidelity.
+*/
+function archiveBodyOf(data, maxChars) {
+	const serialized = archiveSerialize(data);
+	if (serialized.fidelity !== ARCHIVE_EXACT) return serialized;
+	if (maxChars > 0 && serialized.body.length > maxChars) return {
+		body: JSON.stringify({
+			__truncated: true,
+			chars: serialized.body.length,
+			head: serialized.body.slice(0, maxChars)
+		}),
+		fidelity: ARCHIVE_TRUNCATED
+	};
+	return serialized;
 }
 /**
 * Insert or update the tool call half of a `tool/call`.
@@ -161,21 +301,30 @@ function archiveBodyOf(data, maxChars) {
 */
 function archiveToolCall(db, sessionId, seq, time, data) {
 	if (typeof data?.callId !== "string" || data.callId.length === 0) return;
-	const args = typeof data["arguments"] === "string" ? data["arguments"] : JSON.stringify(data["arguments"] ?? null);
+	/*
+	* 参数这一格以前写死 `'exact'`。它和事件行是两份序列化，可能一份成一份败
+	* （`arguments` 里带 `Map` 时事件行已经会被判非 exact，这一格却还说自己完整），
+	* 所以走同一个判定，不再靠常量宣称。
+	*/
+	const args = typeof data["arguments"] === "string" ? {
+		body: data["arguments"],
+		fidelity: ARCHIVE_EXACT
+	} : archiveSerialize(data["arguments"] ?? null);
 	db.prepare(`
     INSERT INTO arc_tool (
       session_id, call_id, turn, step, name, args, call_seq, call_time,
       result_seq, result_time, result, is_error, error_name, error_code, error_reason, meta, fidelity
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, 0, NULL, NULL, NULL, NULL, 'exact')
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, 0, NULL, NULL, NULL, NULL, ?)
     ON CONFLICT (session_id, call_id) DO UPDATE SET
       turn = COALESCE(excluded.turn, arc_tool.turn),
       step = COALESCE(excluded.step, arc_tool.step),
       name = excluded.name,
       args = excluded.args,
+      fidelity = excluded.fidelity,
       call_seq = excluded.call_seq,
       call_time = excluded.call_time
     WHERE arc_tool.result_seq IS NULL
-  `).run(sessionId, data.callId, typeof data["turn"] === "number" ? data["turn"] : null, typeof data["step"] === "number" ? data["step"] : null, asString$1(data["name"]), args, seq, time);
+  `).run(sessionId, data.callId, typeof data["turn"] === "number" ? data["turn"] : null, typeof data["step"] === "number" ? data["step"] : null, asString$1(data["name"]), args.body, seq, time, args.fidelity);
 }
 /**
 * Attach the result half of a `tool/result` to an existing call row.

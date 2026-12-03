@@ -55,7 +55,10 @@ function arc02StateOf(ctx) {
 			since: 0,
 			backend: null,
 			dispose: null,
-			lastRefusal: ""
+			lastRefusal: "",
+			/* 是否真的去抢过槽位；`probe` 是注册时绑的实时查询。 */
+			attempted: false,
+			probe: null
 		};
 		if (typeof ctx === "object" && ctx !== null) ARC02_STATES.set(ctx, record);
 	}
@@ -656,29 +659,63 @@ function arc02ReasonText(reason) {
 	if (reason === "take-over-off") return "arc02.takeOver=false";
 	if (reason === "archive-off") return "归档关闭，没有可逐字取回的原文";
 	if (reason === "unsupported-host") return "宿主没有 provide/effect，接不上服务";
+	if (reason === "pending-register") return "注册已排期，下一拍生效";
 	if (reason === "plugin-disposed") return "插件已卸载";
 	return reason.length > 0 ? reason : "未注册";
 }
+/**
+* 报告用的实时状态。
+*
+* `record` 是「我们做过什么」，`ctx.get("compaction")` 是「槽位里现在是谁」。
+* 注册是延后一拍完成的，这两者在一段时间里天然不一致：这一拍还没跑、注册
+* 失败、插件刚被卸载、别的实现抢先落座。doctor 只能报后者——报前者等于把
+* 「打算注册」说成「已经接管」。
+* @param record - per-context record.
+* @returns the live state, or null when no registration was ever attempted.
+*/
+function arc02Live(record) {
+	if (record.attempted !== true || typeof record.probe !== "function") return null;
+	try {
+		return record.probe();
+	} catch {
+		return null;
+	}
+}
 /** The doctor's line about the backend and the refs. */
 function arc02Report(store, config, record) {
-	const state = record.state;
-	const occupant = record.occupant;
+	const live = arc02Live(record);
+	const state = live === null ? record.state : live.state;
+	const occupant = live === null ? record.occupant : live.occupant;
+	/*
+	* 登记与实际不一致时说出来，但不重写状态：状态永远跟随槽位，这半句只是
+	* 告诉运维「记录里曾经是另一个值」，免得日志和 doctor 对不上时没人解释。
+	* 待注册那一拍不算漂移——那时候记录本来就还没有结果可报。
+	*/
+	const drift = live !== null && live.state !== record.state && record.reason !== "pending-register" ? ` · 登记值=${record.state}` : "";
 	const refs = arc02RefStats(store);
 	const counted = refs.total === 0 ? "还没有卸载记录" : `已卸载 ${refs.active} 段${refs.invalid > 0 ? ` · 失效 ${refs.invalid} 段（原文不完整，取不回来）` : ""}`;
 	if (state === ARC02_LOOM) {
 		const why = asString$1(record.lastRefusal).length === 0 ? "" : ` · 上次拒绝：${record.lastRefusal}`;
 		return {
 			level: "ok",
-			detail: `loom-arc02（本插件接管，只卸载已完整归档的区间）· ${counted}${why}`
+			detail: `loom-arc02（本插件接管，只卸载已完整归档的区间）· ${counted}${why}${drift}`
 		};
 	}
 	if (state === ARC02_OFFICIAL) return {
 		level: "info",
-		detail: `official-basic（${occupant} 占用槽位，本插件未接管）`
+		detail: `official-basic（${occupant} 占用槽位，本插件未接管）${drift}`
 	};
 	if (state === ARC02_OTHER) return {
 		level: "info",
-		detail: `其他实现（${occupant} 占用槽位，本插件未接管）`
+		detail: `其他实现（${occupant} 占用槽位，本插件未接管）${drift}`
+	};
+	/*
+	* 注册排在下一拍、还没跑：此刻槽位确实是空的，但这不是故障，也不该报成
+	* 「已接管」。正常启动只在这个窗口里看到它。
+	*/
+	if (record.reason === "pending-register") return {
+		level: "info",
+		detail: `none（注册已排期，下一拍生效；此刻槽位是空的）${drift}`
 	};
 	/*
 	* `none` 分两种：说好不提供（配置关掉 / 归档关掉），和**打算提供却没成**
@@ -692,7 +729,7 @@ function arc02Report(store, config, record) {
 	};
 	return {
 		level: "bad",
-		detail: `none —— 没有任何压缩实现（${arc02ReasonText(record.reason)}），上下文满时不会有压缩发生`,
+		detail: `none —— 没有任何压缩实现（${arc02ReasonText(record.reason)}），上下文满时不会有压缩发生${drift}`,
 		hint: "先看 profile 里 compaction-basic 是不是被 disabled 了却也没让本插件接管；按 docs/arc02.md 第 5 节恢复，或把 arc02.enabled 设为 true。"
 	};
 }
@@ -784,6 +821,16 @@ function arc02Register(ctx, deps, logger) {
 	const { engine, config } = deps;
 	const settings = config.arc02;
 	const record = arc02StateOf(ctx);
+	/*
+	* 绑一个「现在槽位里是谁」的探针给 doctor 用。它不是私有 API：`ctx.get` 是
+	* 公开的服务查询，和注册用同一个名字，不需要知道任何实现细节。没走到注册
+	* 那一步（配置关闭）时 `attempted` 保持 false，doctor 用记录值，不会因为
+	* 槽位里恰好有 basic 就把「我们不提供」说成「已被占用」。
+	*/
+	record.probe = () => arc02Describe(ctx, record);
+	// 已经拿过槽位就不再抢：重复 apply 时第二次 `provide` 必然抛错，而错误信息
+	// 会被误读成「注册失败」。
+	if (typeof record.dispose === "function") return;
 	if (!settings.enabled) {
 		arc02SetState(record, ARC02_NONE, "", "disabled");
 		return;
@@ -803,7 +850,8 @@ function arc02Register(ctx, deps, logger) {
 		return;
 	}
 	const backend = arc02Backend(engine, config, logger, record);
-	record.backend = backend;
+	record.attempted = true;
+	arc02SetState(record, ARC02_NONE, "", "pending-register");
 	let timer = setTimeout(() => {
 		timer = null;
 		const found = arc02Describe(ctx, record);
@@ -813,7 +861,14 @@ function arc02Register(ctx, deps, logger) {
 			return;
 		}
 		try {
-			record.dispose = ctx.provide("compaction", backend);
+			const dispose = ctx.provide("compaction", backend);
+			/*
+			* 身份只在 `provide` 返回之后才写进记录：先写的话，`provide` 抛错时
+			* `arc02Describe` 会把这个**没坐上去**的对象当成自己，从而把别人的
+			* 槽位（或空槽位）报成 `loom-arc02`。
+			*/
+			record.backend = backend;
+			record.dispose = typeof dispose === "function" ? dispose : null;
 			arc02SetState(record, ARC02_LOOM, "loom-arc02", "registered");
 			logger.info("memory-loom: ARC-02 接管压缩后端（只卸载已完整归档、可逐字取回的区间）");
 		} catch (error) {
