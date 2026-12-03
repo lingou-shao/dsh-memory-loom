@@ -517,11 +517,24 @@ function apply(ctx, config) {
 	} catch (error) {
 		logger.warn(`memory-loom: scanning for other plugins' memory files failed: ${String(error?.message ?? error)}`);
 	}
+	/*
+	* ARC-02 的注册放在工具之后、日志之前：它要在下一拍才知道槽位里有没有别人，
+	* 所以这里只是挂一个定时器；真正的状态由 `memory_doctor` 每次现查。
+	*/
+	arc02Register(ctx, {
+		engine,
+		config
+	}, logger);
 	registerTools(ctx, {
 		engine,
 		config,
 		index: indexStore,
-		health: promptHealth
+		health: promptHealth,
+		/*
+		* 压缩后端的状态按 context 存在 WeakMap 里，doctor 必须拿到**这个**
+		* context 的那一份：模块级变量会让同进程的另一个 profile 读错行。
+		*/
+		arc02: () => arc02StateOf(ctx)
 	});
 	logger.info(`memory store open at ${config.path}`);
 	if (!config.consolidation.enabled) logger.info("memory-loom: consolidation is disabled (consolidation.enabled=false); raw turns are still captured");

@@ -12,6 +12,19 @@ function defaultEngineConfig() {
 			enabled: true,
 			maxEventChars: 0
 		},
+		/*
+		* Context compaction (ARC-02). On by default, and that is safe: the
+		* backend only mounts when the `compaction` slot is *empty*. In a stock
+		* profile `compaction-basic` holds it, so nothing changes until an
+		* operator disables basic on purpose. `minNodes: 4` keeps one exchange
+		* from being replaced by a pointer that costs the same tokens.
+		*/
+		arc02: {
+			enabled: true,
+			takeOver: true,
+			minNodes: 4,
+			maxNodes: 120
+		},
 		decay: {
 			d: 1,
 			sInitial: 30,

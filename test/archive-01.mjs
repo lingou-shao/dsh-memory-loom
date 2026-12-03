@@ -204,7 +204,7 @@ console.log('\n== 1. 14 种声明事件 + compaction/start 全部入库 ==');
 	check('tool/call → role=tool + call_id', byType('tool/call')?.role === 'tool' && byType('tool/call')?.call_id === 'call-1');
 	check('tool/result 从 message.toolCallId 取 call_id', byType('tool/result')?.call_id === 'call-1');
 	check('未知类型不由内容猜角色', byType('compaction/start')?.role === null && byType('request/header')?.role === null);
-	check('schema 升到 11', Number(one(dbPath, 'PRAGMA user_version')?.user_version) === 11);
+	check('schema 升到 12（v12 = ARC-02 的 arc_ref）', Number(one(dbPath, 'PRAGMA user_version')?.user_version) === 12);
 }
 
 /* ══ §2 幂等 ═════════════════════════════════════════════════════ */
@@ -389,7 +389,7 @@ console.log('\n== 11. 打开 v10 旧库 ==');
 	});
 	const second = boot({ dir: first.dir });
 	check('新表被建出来', countOf(second.dbPath, "sqlite_master WHERE type='table' AND name IN ('arc_event','arc_tool','arc_l0')") === 3);
-	check('user_version 回到 11', Number(one(second.dbPath, 'PRAGMA user_version')?.user_version) === 11);
+	check('user_version 回到 12', Number(one(second.dbPath, 'PRAGMA user_version')?.user_version) === 12);
 	check('l0 行数不动', countOf(second.dbPath, 'l0') === before.l0 && one(second.dbPath, 'SELECT text FROM l0')?.text === before.text);
 	check('旧库的归档是空的（不回溯）', countOf(second.dbPath, 'arc_event') === 0);
 }

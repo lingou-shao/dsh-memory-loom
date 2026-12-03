@@ -1,5 +1,5 @@
 /** Monotonic on-disk schema version. */
-const SCHEMA_VERSION = 11;
+const SCHEMA_VERSION = 12;
 /**
 * 这份代码自己的版本号，不是磁盘上那个包的版本号。
 *
@@ -512,6 +512,31 @@ const SCHEMA = `
     PRIMARY KEY (session_id, seq)
   );
   CREATE INDEX IF NOT EXISTS arc_l0_l0 ON arc_l0(l0_id);
+
+  /*
+   * 卸载指针（v12, ARC-02）。一行 = 一段从 surface 卸下、仍能从 arc_event
+   * 逐字取回的区间。
+   *
+   * state='invalid' 表示这段取不回来了（提交失败、事后被清理）。行**不删**：
+   * doctor 要能说「这里曾经丢过东西」，删掉它等于把唯一的那条记录也抹了。
+   * 真正的删除只发生在按身份清除时，因为那是用户明确要求的遗忘。
+   */
+  CREATE TABLE IF NOT EXISTS arc_ref (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id TEXT NOT NULL,
+    identity_id TEXT NOT NULL,
+    start_seq INTEGER NOT NULL,
+    end_seq INTEGER NOT NULL,
+    events INTEGER NOT NULL,
+    bytes INTEGER NOT NULL,
+    digest TEXT NOT NULL,
+    state TEXT NOT NULL DEFAULT 'active',
+    reason TEXT NOT NULL DEFAULT '',
+    created_at INTEGER NOT NULL,
+    last_read_at INTEGER,
+    UNIQUE (session_id, start_seq, end_seq)
+  );
+  CREATE INDEX IF NOT EXISTS arc_ref_identity ON arc_ref(identity_id, state);
 `;
 /**
 * Open (creating if absent) the store and apply the schema.

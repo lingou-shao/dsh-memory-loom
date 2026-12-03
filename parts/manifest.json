@@ -41,6 +41,10 @@
 			"file": "parts/engine/archive.jsfrag"
 		},
 		{
+			"src": "src/engine/arc02.ts",
+			"file": "parts/engine/arc02.jsfrag"
+		},
+		{
 			"src": "src/engine/decay.ts",
 			"file": "parts/engine/decay.jsfrag",
 			"lines": 68

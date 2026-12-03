@@ -663,6 +663,12 @@ var MemoryStore = class {
 	* @returns deleted event count.
 	*/
 	purgeArchiveForIdentity(identityId) {
+		/*
+		* 引用先删：它是「这段能取回」的承诺，事件没了还留着就是一条指向空洞
+		* 的指针。反过来（先删事件再删引用）中间崩一次，doctor 会看到一条
+		* active 但取不回的引用——比删干净更糟。
+		*/
+		this.db.prepare("DELETE FROM arc_ref WHERE identity_id = ?").run(identityId);
 		const events = Number(this.db.prepare("DELETE FROM arc_event WHERE identity_id = ?").run(identityId).changes);
 		if (events > 0) this.db.prepare("DELETE FROM arc_tool WHERE session_id NOT IN (SELECT DISTINCT session_id FROM arc_event)").run();
 		return events;
@@ -680,6 +686,7 @@ var MemoryStore = class {
 		const n = this.db.prepare("DELETE FROM l0 WHERE identity_id = ? AND purge_at IS NOT NULL AND purge_at <= ? RETURNING id").all(identityId, now).length;
 		const archive = Number(this.db.prepare("DELETE FROM arc_event WHERE identity_id = ? AND purge_at IS NOT NULL AND purge_at <= ?").run(identityId, now).changes);
 		if (archive > 0) this.db.prepare("DELETE FROM arc_tool WHERE session_id NOT IN (SELECT DISTINCT session_id FROM arc_event)").run();
+		if (archive > 0) arc02InvalidateStaleRefs(this.db);
 		if (n > 0) this.bumpL0();
 		return n;
 	}
@@ -688,6 +695,7 @@ var MemoryStore = class {
 		const n = this.db.prepare("DELETE FROM l0 WHERE purge_at IS NOT NULL AND purge_at <= ? RETURNING id").all(now).length;
 		const archive = Number(this.db.prepare("DELETE FROM arc_event WHERE purge_at IS NOT NULL AND purge_at <= ?").run(now).changes);
 		if (archive > 0) this.db.prepare("DELETE FROM arc_tool WHERE session_id NOT IN (SELECT DISTINCT session_id FROM arc_event)").run();
+		if (archive > 0) arc02InvalidateStaleRefs(this.db);
 		if (n > 0) this.bumpL0();
 		return n;
 	}

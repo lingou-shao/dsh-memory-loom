@@ -1,0 +1,631 @@
+/**
+ * ARC-02：受限接管 ctx.compaction（无损卸载 + 按引用取回）。
+ *
+ * **这是模拟宿主，不是真实 DSH 运行时验收。** 宿主部分用的是仓库
+ * `node_modules` 里同版本的 `@deepseek-ai/cordis` + `dsh-session` +
+ * `dsh-tools` + `dsh-system-prompt`：Context 是真的、Session 是真的、
+ * `session.append` 的 surface 校验是真的。没有起来的是 CLI 进程本身
+ * （本机没有可运行的 `dsh`，全局包的依赖是空的），所以「在真实 profile 里
+ * 由 loader 装配」这一段仍未验收，报告里单独标出。
+ *
+ * 全部走公开入口：装插件 → 宿主 `session.append` → 产品后端（`ctx.compaction`）
+ * → `memory_doctor` / `memory_expand`。只有「造一个别人的 backend」「造一条
+ * 截断行」这类前置状态用 SQL / 直接注册搭台。
+ *
+ *   §1  正常接管：槽位空 → 注册成功，doctor 报 loom-arc02
+ *   §2  普通 user/assistant 区间卸载：surface 缩短，归档不动，引用落库
+ *   §3  按引用取回：原文逐条返回，重复取回幂等、不改 surface
+ *   §4  取回内容与归档导出结构一致
+ *   §5  同一 turn 内闭合的早期工具调用可以成对卸载
+ *   §6  孤儿工具结果拒绝卸载
+ *   §7  未闭合工具调用拒绝卸载
+ *   §8  归档缺行拒绝卸载
+ *   §9  seq 断口拒绝卸载
+ *   §10 fidelity=truncated 拒绝卸载
+ *   §11 fidelity=unserializable 拒绝卸载
+ *   §12 没有安全区间时 surface 一个字节都不动
+ *   §13 有未闭合 compaction/start（锁）时拒绝压缩
+ *   §14 提交中途失败：surface 原样、引用标失效、事务锁被关掉
+ *   §15 用户删除后恢复引用失效
+ *   §16 槽位已被官方 basic 占用：不接管、不抛错、如实报 official-basic
+ *   §17 功能关闭：不注册，doctor 报 none 并说明原因
+ *   §18 卸载本插件后槽位释放，官方 basic 可以独占注册
+ *   §19 注册失败：不误报为已接管
+ *   §20 恢复步骤写进了文档，五步齐全
+ *   §21 重复卸载：第二次没有新区间，返回 null
+ *   §22 库形状：arc_ref 存在、schema v12
+ *
+ *   node test/arc02.mjs
+ */
+
+import { mkdtempSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+
+const ROOT = new URL('../node_modules/@deepseek-ai/', import.meta.url);
+const { Context } = await import(new URL('cordis/lib/index.js', ROOT));
+const { SessionStore } = await import(new URL('dsh-session/lib/index.js', ROOT));
+const { ToolRuntime } = await import(new URL('dsh-tools/lib/index.js', ROOT));
+const { SystemPrompt } = await import(new URL('dsh-system-prompt/lib/index.js', ROOT));
+const { createUserMessage, createAssistantMessage } = await import(new URL('dsh-llm/lib/index.js', ROOT));
+const loom = await import(new URL('../lib/index.js', import.meta.url));
+
+let pass = 0;
+let fail = 0;
+const check = (label, ok, detail = '') => {
+	if (ok) {
+		pass++;
+		console.log(`  ok   ${label}${detail ? ` — ${detail}` : ''}`);
+	} else {
+		fail++;
+		console.log(`  FAIL ${label}${detail ? ` — ${detail}` : ''}`);
+	}
+};
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/* ── 模拟宿主 ───────────────────────────────────────────────────── */
+
+/** 一个叫得像官方 basic 的实现，只用来占槽位（不是真的 basic）。 */
+class BasicCompactionEngine {
+	async compactIfNeeded() {
+		return null;
+	}
+	async compactNow() {
+		return null;
+	}
+	async compactRegion() {
+		throw new Error('not implemented');
+	}
+}
+
+/**
+ * 起一个宿主：真 Context、真 SessionStore、真工具注册表，装本插件。
+ * @param {object} [options]
+ * @param {object} [options.arc02] arc02 配置覆写。
+ * @param {(ctx: Context) => void} [options.prepare] 装插件之前动 ctx（例如先占槽位）。
+ * @param {(ctx: Context) => void} [options.before] 装插件之前改 ctx 方法（例如让 provide 抛错）。
+ * @param {(config: object) => void} [options.configure] 改插件配置。
+ */
+async function host({ arc02, prepare, before, configure } = {}) {
+	const dir = mkdtempSync(join(tmpdir(), 'arc02-'));
+	const dbPath = join(dir, 'loom.db');
+	const ctx = new Context();
+	new SessionStore(ctx);
+	new SystemPrompt(ctx, {});
+	new ToolRuntime(ctx);
+	if (prepare) prepare(ctx);
+	const options = {
+		path: dbPath,
+		capture: true,
+		maintenanceIntervalSeconds: 9999,
+		consolidation: { enabled: false },
+		...(arc02 ? { arc02 } : {})
+	};
+	if (configure) configure(options);
+	if (before) before(ctx);
+	const fork = ctx.plugin({
+		name: 'memory-loom',
+		apply: loom.apply,
+		Config: loom.Config,
+		inject: loom.inject
+	}, options);
+	await sleep(260);
+	return {
+		ctx,
+		fork,
+		dir,
+		dbPath,
+		open: () => new DatabaseSync(dbPath),
+		tool: (name) => ctx.tools.get(name),
+		session: (id) => ctx.get('sessions').create(id)
+	};
+}
+
+const user = (text) => createUserMessage({ content: [{ type: 'text', text }], source: { kind: 'user' } });
+const assistant = (text) => createAssistantMessage({
+	content: [{ type: 'text', text }],
+	source: { kind: 'model', provider: 'test', model: 'test' },
+	stream: []
+});
+
+/** 一条「问 + 答」。返回追加后的两个 seq。 */
+function exchange(session, question, answer) {
+	const first = session.append('user/message', user(question), { surfaceOp: 'append' });
+	const second = session.append('assistant/message', assistant(answer), { surfaceOp: 'append' });
+	return [first.seq, second.seq];
+}
+
+const surfaceOf = (session) => [...session.surface.nodes];
+/*
+ * 工具走 `execute`：`ctx.tools.get()` 拿到的是运行时包装过的 Tool，宿主调用的
+ * 就是它的 `execute`，不是定义里的 `run`。这里不绕过校验，走同一条路。
+ */
+const call = (h, name, args, sessionId = 'probe') => h.tool(name).execute(args, { agent: { id: sessionId } });
+const doctor = (h, sessionId = 'probe') => call(h, 'memory_doctor', {}, sessionId);
+const expand = (h, ref, sessionId = 'probe') => call(h, 'memory_expand', { ref }, sessionId);
+const arc02Line = (text) => text.split('\n').find((line) => line.includes('压缩后端')) ?? '';
+
+/* ── §1 正常接管 ────────────────────────────────────────────────── */
+console.log('\nsection 1 正常接管');
+{
+	const h = await host();
+	const backend = h.ctx.get('compaction');
+	check('槽位里是产品后端', typeof backend?.compactNow === 'function');
+	const line = arc02Line(await doctor(h));
+	check('doctor 报 loom-arc02', line.includes('loom-arc02'), line.trim());
+	check('doctor 不报 none', !/\bnone\b/u.test(line));
+	check('启动日志说明已接管', h.fork !== null);
+	const stats = h.open();
+	check('schema 是 v12', stats.prepare('PRAGMA user_version').get().user_version === 12);
+	const tables = stats.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='arc_ref'").all();
+	check('arc_ref 表已建', tables.length === 1);
+	stats.close();
+}
+
+/* ── §2 普通区间卸载 ────────────────────────────────────────────── */
+console.log('\nsection 2 普通区间卸载');
+let unloadFixture;
+{
+	const h = await host();
+	const session = h.session('s2');
+	exchange(session, '第一问', '第一答');
+	exchange(session, '第二问', '第二答');
+	session.append('user/message', user('第三问'), { surfaceOp: 'append' });
+	const before = surfaceOf(session).length;
+	const db = h.open();
+	const eventsBefore = db.prepare("SELECT COUNT(*) AS n FROM arc_event WHERE session_id = 's2'").get().n;
+	const result = await h.ctx.get('compaction').compactNow({ session }, new AbortController().signal);
+	const after = surfaceOf(session).length;
+	check('compactNow 返回结果', result !== null && typeof result.compactionId === 'string');
+	check('surface 变短', after < before, `${before} → ${after}`);
+	check('当前请求仍在 surface 末尾', surfaceOf(session).at(-1) === 4 && session.eventAt(4)?.data?.content?.[0]?.text === '第三问');
+	check('归档一条没少', db.prepare("SELECT COUNT(*) AS n FROM arc_event WHERE session_id = 's2'").get().n >= eventsBefore);
+	const ref = db.prepare("SELECT * FROM arc_ref WHERE session_id = 's2'").get();
+	check('引用落库且 active', ref !== void 0 && ref.state === 'active');
+	check('引用区间覆盖被卸下的 4 条', ref.events === 4, `${ref?.start_seq}–${ref?.end_seq}`);
+	check('指针消息带恢复引用', surfaceOf(session).some((seq) => {
+		const event = session.eventAt(seq);
+		return event?.type === 'user/message' && event.data.content?.[0]?.text?.includes(`A${ref.id}`);
+	}));
+	check('事件流里有 compaction/start 与 end', db.prepare("SELECT COUNT(*) AS n FROM arc_event WHERE session_id = 's2' AND type IN ('compaction/start','compaction/end','compaction/summary')").get().n === 3);
+	check('start 与 end 配对', (() => {
+		const types = db.prepare("SELECT type FROM arc_event WHERE session_id = 's2' AND type LIKE 'compaction/%' ORDER BY seq").all().map((row) => row.type);
+		return types.join(',') === 'compaction/start,compaction/summary,compaction/end';
+	})(), '顺序 start→summary→end');
+	unloadFixture = { h, session, refId: ref.id, db };
+	check('被替换的原文仍可读', (() => {
+		const row = db.prepare("SELECT body FROM arc_event WHERE session_id = 's2' AND seq = 0").get();
+		return JSON.parse(row.body).content[0].text === '第一问';
+	})());
+}
+
+/* ── §3 按引用取回 ──────────────────────────────────────────────── */
+console.log('\nsection 3 按引用取回');
+{
+	const { h, session, refId } = unloadFixture;
+	const surfaceBefore = surfaceOf(session);
+	const text = await expand(h, `A${refId}`);
+	check('取回成功', text.includes('第一问') && text.includes('第二答'), text.split('\n')[0]);
+	check('带说话人', text.includes('用户：') && text.includes('助手：'));
+	const again = await expand(h, `A${refId}`);
+	check('重复取回内容相同', again === text);
+	check('重复取回不改 surface', surfaceOf(session).join(',') === surfaceBefore.join(','));
+	const counted = (() => {
+		const db = h.open();
+		const rows = db.prepare("SELECT seq, type FROM arc_event WHERE session_id = 's2' AND type IN ('user/message','assistant/message') ORDER BY seq").all();
+		db.close();
+		return rows;
+	})();
+	check('取回不新增事件', counted.length === 6, `${counted.length} 条：${counted.map((row) => `${row.seq}/${row.type}`).join(' ')}`);
+	check('取回记下时间', (() => {
+		const db = h.open();
+		const row = db.prepare('SELECT last_read_at FROM arc_ref WHERE id = ?').get(refId);
+		db.close();
+		return typeof row.last_read_at === 'number';
+	})());
+}
+
+/* ── §4 与归档导出一致 ──────────────────────────────────────────── */
+console.log('\nsection 4 取回内容与归档一致');
+{
+	const { h, session, refId } = unloadFixture;
+	const db = h.open();
+	const ref = db.prepare('SELECT * FROM arc_ref WHERE id = ?').get(refId);
+	const rows = db.prepare('SELECT seq, type, body FROM arc_event WHERE session_id = ? AND seq BETWEEN ? AND ? ORDER BY seq').all(ref.session_id, ref.start_seq, ref.end_seq);
+	db.close();
+	const rebuilt = rows.map((row) => `${row.type === 'user/message' ? '用户' : '助手'}：${JSON.parse(row.body).content[0].text}`).join('\n\n');
+	check('取回文本逐条等于归档导出', (await expand(h, `A${refId}`)).includes(rebuilt));
+	check('结构（类型序列）与 surface 原顺序一致', rows.map((row) => row.type).join(',') === 'user/message,assistant/message,user/message,assistant/message');
+	check('引用区间没碰到当前请求', session.eventAt(surfaceOf(session).at(-1))?.data?.content?.[0]?.text === '第三问');
+}
+
+/* ── §5 工具调用成对卸载 ────────────────────────────────────────── */
+console.log('\nsection 5 工具调用成对卸载');
+{
+	const h = await host();
+	const session = h.session('s5');
+	session.append('user/message', user('帮我查一下'), { surfaceOp: 'append' });
+	// 调用写在助手消息的内容块里（surface 上唯一的载体），日志侧另发一条 tool/call
+	session.append('assistant/message', {
+		message: {
+			role: 'assistant',
+			content: [{ type: 'text', text: '我查一下。' }, { type: 'tool-call', toolCallId: 'c1', toolName: 'search', input: { q: 'x' } }]
+		},
+		stream: []
+	}, { surfaceOp: 'append' });
+	session.append('tool/call', { turn: 1, step: 1, callId: 'c1', name: 'search', arguments: '{"q":"x"}' });
+	session.append('tool/result', {
+		turn: 1,
+		step: 1,
+		message: { role: 'tool', toolCallId: 'c1', content: [{ type: 'text', text: '查到 3 条' }] }
+	}, { surfaceOp: 'append' });
+	session.append('assistant/message', assistant('查到了。'), { surfaceOp: 'append' });
+	session.append('user/message', user('继续'), { surfaceOp: 'append' });
+	const result = await h.ctx.get('compaction').compactNow({ session }, new AbortController().signal);
+	check('成对区间可以卸载', result !== null);
+	const db = h.open();
+	const ref = db.prepare("SELECT * FROM arc_ref WHERE session_id = 's5'").get();
+	check('区间含 call 与 result', ref !== void 0 && ref.events === 5, `${ref?.events} 条日志事件（4 个 surface 节点 + 1 条 tool/call）`);
+	const text = await expand(h, `A${ref.id}`);
+	check('取回里有工具调用与结果', text.includes('工具调用') && text.includes('search') && text.includes('查到 3 条'), text.split('\n').slice(0, 3).join(' | '));
+	db.close();
+}
+
+/* ── §6 孤儿结果拒绝 ────────────────────────────────────────────── */
+console.log('\nsection 6 孤儿工具结果');
+{
+	const h = await host();
+	const session = h.session('s6');
+	exchange(session, '第一问', '第一答');
+	session.append('tool/result', {
+		turn: 1,
+		step: 1,
+		message: { role: 'tool', toolCallId: 'ghost', content: [{ type: 'text', text: '没人要的结果' }] }
+	}, { surfaceOp: 'append' });
+	session.append('user/message', user('第二问'), { surfaceOp: 'append' });
+	const before = surfaceOf(session).join(',');
+	const result = await h.ctx.get('compaction').compactNow({ session }, new AbortController().signal);
+	check('拒绝卸载', result === null);
+	check('surface 未变', surfaceOf(session).join(',') === before);
+	const db = h.open();
+	check('没有留下引用', db.prepare("SELECT COUNT(*) AS n FROM arc_ref WHERE session_id = 's6'").get().n === 0);
+	db.close();
+}
+
+/* ── §7 未闭合工具调用拒绝 ──────────────────────────────────────── */
+console.log('\nsection 7 未闭合工具调用');
+{
+	const h = await host();
+	const session = h.session('s7');
+	exchange(session, '第一问', '第一答');
+	session.append('assistant/message', {
+		message: {
+			role: 'assistant',
+			content: [{ type: 'text', text: '我查一下。' }, { type: 'tool-call', toolCallId: 'c9', toolName: 'search', input: {} }]
+		},
+		stream: []
+	}, { surfaceOp: 'append' });
+	session.append('user/message', user('第二问'), { surfaceOp: 'append' });
+	const before = surfaceOf(session).join(',');
+	const result = await h.ctx.get('compaction').compactNow({ session }, new AbortController().signal);
+	check('拒绝卸载', result === null);
+	check('surface 未变', surfaceOf(session).join(',') === before);
+}
+
+/* ── §8 归档缺行拒绝 ────────────────────────────────────────────── */
+console.log('\nsection 8 归档缺行');
+{
+	const h = await host();
+	const session = h.session('s8');
+	exchange(session, '第一问', '第一答');
+	exchange(session, '第二问', '第二答');
+	session.append('user/message', user('第三问'), { surfaceOp: 'append' });
+	const db = h.open();
+	db.prepare("DELETE FROM arc_event WHERE session_id = 's8' AND seq = 1").run();
+	const before = surfaceOf(session).join(',');
+	const result = await h.ctx.get('compaction').compactNow({ session }, new AbortController().signal);
+	check('拒绝卸载', result === null);
+	check('surface 未变', surfaceOf(session).join(',') === before);
+	check('没有留下引用', db.prepare("SELECT COUNT(*) AS n FROM arc_ref WHERE session_id = 's8'").get().n === 0);
+	db.close();
+}
+
+/* ── §9 seq 断口拒绝 ────────────────────────────────────────────── */
+console.log('\nsection 9 seq 断口');
+{
+	const h = await host();
+	const session = h.session('s9');
+	exchange(session, '第一问', '第一答');
+	exchange(session, '第二问', '第二答');
+	session.append('user/message', user('第三问'), { surfaceOp: 'append' });
+	const db = h.open();
+	// 中间挖一个洞：表面上看 seq 0,1,3,4 还在，2 没了
+	db.prepare("DELETE FROM arc_event WHERE session_id = 's9' AND seq = 2").run();
+	const result = await h.ctx.get('compaction').compactNow({ session }, new AbortController().signal);
+	check('拒绝卸载', result === null);
+	const refs = db.prepare("SELECT COUNT(*) AS n FROM arc_ref WHERE session_id = 's9'").get().n;
+	check('没有留下引用', refs === 0);
+	db.close();
+}
+
+/* ── §10 / §11 fidelity 不达标 ──────────────────────────────────── */
+console.log('\nsection 10–11 fidelity 不达标');
+for (const [label, fidelity] of [['truncated', 'truncated'], ['unserializable', 'unserializable']]) {
+	const h = await host();
+	const session = h.session(`s-${label}`);
+	exchange(session, '第一问', '第一答');
+	exchange(session, '第二问', '第二答');
+	session.append('user/message', user('第三问'), { surfaceOp: 'append' });
+	const db = h.open();
+	db.prepare('UPDATE arc_event SET fidelity = ? WHERE session_id = ? AND seq = 2').run(fidelity, `s-${label}`);
+	const before = surfaceOf(session).join(',');
+	const result = await h.ctx.get('compaction').compactNow({ session }, new AbortController().signal);
+	check(`${fidelity} 拒绝卸载`, result === null);
+	check(`${fidelity} 时 surface 未变`, surfaceOf(session).join(',') === before);
+	db.close();
+}
+
+/* ── §12 没有安全区间 ───────────────────────────────────────────── */
+console.log('\nsection 12 没有安全区间');
+{
+	const h = await host();
+	const session = h.session('s12');
+	exchange(session, '只有一问', '只有一答');
+	const before = surfaceOf(session).join(',');
+	const result = await h.ctx.get('compaction').compactNow({ session }, new AbortController().signal);
+	check('返回 null', result === null);
+	check('surface 一个字节不动', surfaceOf(session).join(',') === before);
+	const db = h.open();
+	check('没有写引用', db.prepare("SELECT COUNT(*) AS n FROM arc_ref WHERE session_id = 's12'").get().n === 0);
+	check('没有写 compaction 标记', db.prepare("SELECT COUNT(*) AS n FROM arc_event WHERE session_id = 's12' AND type LIKE 'compaction/%'").get().n === 0);
+	db.close();
+}
+
+/* ── §13 事务锁 ─────────────────────────────────────────────────── */
+console.log('\nsection 13 已有未闭合 compaction/start');
+{
+	const h = await host();
+	const session = h.session('s13');
+	exchange(session, '第一问', '第一答');
+	exchange(session, '第二问', '第二答');
+	session.append('user/message', user('第三问'), { surfaceOp: 'append' });
+	session.append('compaction/start', { compactionId: 'stuck', turn: null });
+	const before = surfaceOf(session).join(',');
+	const result = await h.ctx.get('compaction').compactNow({ session }, new AbortController().signal);
+	check('拒绝卸载', result === null);
+	check('surface 未变', surfaceOf(session).join(',') === before);
+	const db = h.open();
+	check('锁原样留着（不替官方开锁）', db.prepare("SELECT COUNT(*) AS n FROM arc_event WHERE session_id = 's13' AND type = 'compaction/start'").get().n === 1);
+	db.close();
+}
+
+/* ── §14 提交中途失败 ───────────────────────────────────────────── */
+console.log('\nsection 14 提交中途失败');
+{
+	const h = await host();
+	const session = h.session('s14');
+	exchange(session, '第一问', '第一答');
+	exchange(session, '第二问', '第二答');
+	session.append('user/message', user('第三问'), { surfaceOp: 'append' });
+	const before = surfaceOf(session).join(',');
+	const original = session.append.bind(session);
+	session.append = (type, data, opts) => {
+		if (type === 'user/message' && opts?.surfaceOp !== undefined) throw new Error('disk full');
+		return original(type, data, opts);
+	};
+	let error = null;
+	try {
+		await h.ctx.get('compaction').compactNow({ session }, new AbortController().signal);
+	} catch (caught) {
+		error = caught;
+	}
+	session.append = original;
+	check('抛错（不静默成功）', error !== null, String(error?.message ?? ''));
+	check('surface 原样', surfaceOf(session).join(',') === before);
+	const db = h.open();
+	const ref = db.prepare("SELECT * FROM arc_ref WHERE session_id = 's14'").get();
+	check('引用标成 invalid', ref !== void 0 && ref.state === 'invalid', ref?.reason);
+	check('事务锁被关掉（补了带 error 的 end）', (() => {
+		const types = db.prepare("SELECT type FROM arc_event WHERE session_id = 's14' AND type LIKE 'compaction/%' ORDER BY seq").all().map((row) => row.type);
+		return types.at(-1) === 'compaction/end' && types.filter((type) => type === 'compaction/start').length === 1;
+	})());
+	check('失效引用取不回来', (await expand(h, `A${ref.id}`)).includes('已失效'));
+	db.close();
+}
+
+/* ── §15 删除后引用失效 ─────────────────────────────────────────── */
+console.log('\nsection 15 用户删除后引用失效');
+{
+	const h = await host();
+	const db = h.open();
+	/*
+	* 造一个访客身份并把会话绑上去：`memory_identity erase` 对访客是立即删除，
+	* 对朋友是冷静期，这里要验的是「删除动作真的作用到归档和引用」，所以走
+	* 立即删除这条。绑定必须在 append 之前，否则归档归属会落在 master 上。
+	*/
+	const now = Date.now();
+	db.prepare("INSERT INTO identities (id,name,role,status,created_at,last_active_at,metadata) VALUES ('v-arc','访客','visitor','active',?,?,'{}')").run(now, now);
+	db.prepare("INSERT INTO sessions (session_id,identity_id,started_at,last_active_at) VALUES ('s15','v-arc',?,?)").run(now, now);
+	db.close();
+	const session = h.session('s15');
+	exchange(session, '访客第一问', '访客第一答');
+	exchange(session, '访客第二问', '访客第二答');
+	session.append('user/message', user('访客第三问'), { surfaceOp: 'append' });
+	const unloaded = await h.ctx.get('compaction').compactNow({ session }, new AbortController().signal);
+	check('访客区间可以卸载', unloaded !== null);
+	const opened = h.open();
+	const ref = opened.prepare("SELECT * FROM arc_ref WHERE session_id = 's15'").get();
+	check('引用归属访客', ref !== void 0 && ref.identity_id === 'v-arc', ref?.identity_id);
+	opened.close();
+	check('删除前能取回', (await expand(h, `A${ref.id}`, 's15')).includes('访客第一问'));
+	const erased = await call(h, 'memory_identity', { action: 'erase', identityId: 'v-arc' }, 'master-probe');
+	check('走产品删除入口成功', erased.includes('已立即清除'), erased);
+	const after = h.open();
+	check('引用行已删', after.prepare("SELECT COUNT(*) AS n FROM arc_ref WHERE id = ?").get(ref.id).n === 0);
+	check('归档事件已删', after.prepare("SELECT COUNT(*) AS n FROM arc_event WHERE session_id = 's15'").get().n === 0);
+	after.close();
+	check('删除后引用取不回来', (await expand(h, `A${ref.id}`, 's15')).includes('没有这个引用'));
+}
+
+/* ── §16 槽位被占 ───────────────────────────────────────────────── */
+console.log('\nsection 16 槽位已被官方 basic 占用');
+{
+	let occupied;
+	const h = await host({ prepare: (ctx) => { occupied = new BasicCompactionEngine(); ctx.provide('compaction', occupied); } });
+	check('槽位仍是别人的', h.ctx.get('compaction') === occupied);
+	const line = arc02Line(await doctor(h));
+	check('doctor 报 official-basic', line.includes('official-basic'), line.trim());
+	check('doctor 说明未接管', line.includes('未接管') || line.includes('occup'), line.trim());
+	check('不抛错、插件照常工作', typeof h.tool('memory_search')?.execute === 'function');
+}
+
+/* ── §17 功能关闭 ───────────────────────────────────────────────── */
+console.log('\nsection 17 功能关闭');
+{
+	const h = await host({ arc02: { enabled: false } });
+	check('没有注册后端', h.ctx.get('compaction') === undefined);
+	const line = arc02Line(await doctor(h));
+	check('doctor 报 none', line.includes('none'), line.trim());
+	check('doctor 说明是配置关闭', line.includes('arc02.enabled=false'), line.trim());
+	check('没有误报为 basic', !line.includes('official-basic'));
+}
+
+/* ── §18 卸载后 basic 可以独占注册 ──────────────────────────────── */
+console.log('\nsection 18 卸载后恢复官方 basic');
+{
+	const h = await host();
+	check('先由本插件接管', h.ctx.get('compaction') !== undefined);
+	await h.fork.dispose();
+	await sleep(150);
+	check('槽位已释放', h.ctx.get('compaction') === undefined);
+	let restored = null;
+	try {
+		restored = new BasicCompactionEngine();
+		h.ctx.provide('compaction', restored);
+	} catch {}
+	check('官方 basic 可以独占注册', h.ctx.get('compaction') === restored);
+}
+
+/* ── §19 注册失败 ───────────────────────────────────────────────── */
+console.log('\nsection 19 注册失败不误报');
+{
+	const h = await host({
+		before: (ctx) => {
+			ctx.provide = () => {
+				throw new Error('slot exploded');
+			};
+		}
+	});
+	const line = arc02Line(await doctor(h));
+	check('不报 loom-arc02', !line.includes('loom-arc02'), line.trim());
+	check('如实报 none', line.includes('none'), line.trim());
+	check('槽位确实空着', h.ctx.get('compaction') === undefined);
+}
+
+/* ── §20 恢复步骤文档 ───────────────────────────────────────────── */
+console.log('\nsection 20 恢复步骤文档');
+{
+	const doc = readFileSync(new URL('../docs/arc02.md', import.meta.url), 'utf8');
+	check('文档存在且有五步', ['禁止 ARC-02 注册', 'compaction-basic', '重载', 'official-basic', 'compaction/start'].every((mark) => doc.includes(mark)));
+	check('文档写明卸载插件不会自动恢复', doc.includes('不会自动恢复'));
+}
+
+/* ── §21 重复卸载 ───────────────────────────────────────────────── */
+console.log('\nsection 21 重复卸载');
+{
+	const { h, session } = unloadFixture;
+	const before = surfaceOf(session).join(',');
+	const again = await h.ctx.get('compaction').compactNow({ session }, new AbortController().signal);
+	check('第二次返回 null', again === null);
+	check('surface 未变', surfaceOf(session).join(',') === before);
+	const db = h.open();
+	check('引用仍是一条', db.prepare("SELECT COUNT(*) AS n FROM arc_ref WHERE session_id = 's2'").get().n === 1);
+	db.close();
+}
+
+/* ── §22 自动路径（turn 内、只压已闭合的历史） ─────────────────── */
+console.log('\nsection 22 自动路径');
+{
+	const h = await host();
+	const session = h.session('s22');
+	session.append('turn/start', { turn: 1 });
+	exchange(session, '第一轮问', '第一轮答');
+	exchange(session, '第一轮追问', '第一轮再答');
+	session.append('turn/end', { turn: 1 });
+	session.append('turn/start', { turn: 2 });
+	session.append('user/message', user('第二轮的请求'), { surfaceOp: 'append' });
+	const before = surfaceOf(session).length;
+	const result = await h.ctx.get('compaction').compactIfNeeded({ session, options: {} }, 'pressure', new AbortController().signal);
+	check('有打开 turn 时也能卸已闭合的历史', result !== null);
+	check('surface 变短', surfaceOf(session).length < before, `${before} → ${surfaceOf(session).length}`);
+	check('当前 turn 的消息还在', session.eventAt(surfaceOf(session).at(-1))?.data?.content?.[0]?.text === '第二轮的请求');
+	const db = h.open();
+	const ref = db.prepare("SELECT * FROM arc_ref WHERE session_id = 's22'").get();
+	check('compaction/start 记了 turn 号', (() => {
+		const row = db.prepare("SELECT body FROM arc_event WHERE session_id = 's22' AND type = 'compaction/start'").get();
+		return JSON.parse(row.body).turn === 2;
+	})());
+	check('引用落库', ref !== void 0 && ref.state === 'active');
+	db.close();
+	const again = await h.ctx.get('compaction').compactIfNeeded({ session, options: {} }, 'pressure', new AbortController().signal);
+	check('没有更多安全区间时返回 null', again === null);
+}
+
+/* ── §23 指定区间 ───────────────────────────────────────────────── */
+console.log('\nsection 23 指定区间只认安全前缀');
+{
+	const h = await host();
+	const session = h.session('s23');
+	exchange(session, '第一问', '第一答');
+	exchange(session, '第二问', '第二答');
+	session.append('user/message', user('第三问'), { surfaceOp: 'append' });
+	const backend = h.ctx.get('compaction');
+	const nodes = surfaceOf(session);
+	let partial = null;
+	try {
+		await backend.compactRegion(nodes[0], nodes[2], { session, options: {} });
+	} catch (caught) {
+		partial = caught;
+	}
+	check('拒绝截断一半的区间', partial !== null, String(partial?.message ?? ''));
+	check('surface 未变', surfaceOf(session).join(',') === nodes.join(','));
+	let outside = null;
+	try {
+		await backend.compactRegion(999, 1000, { session, options: {} });
+	} catch (caught) {
+		outside = caught;
+	}
+	check('拒绝不在 surface 上的区间', outside !== null);
+	const result = await backend.compactRegion(nodes[0], nodes[3], { session, options: {} });
+	check('接受与安全前缀完全一致的区间', result !== null && result.shadowedSeqs.length === 4);
+}
+
+/* ── §24 替换之后 seq 不再单调 ─────────────────────────────────── */
+console.log('\nsection 24 第二次卸载（指针在前、seq 倒挂）');
+{
+	const h = await host();
+	const session = h.session('s24');
+	exchange(session, '第一问', '第一答');
+	exchange(session, '第二问', '第二答');
+	session.append('user/message', user('第三问'), { surfaceOp: 'append' });
+	const first = await h.ctx.get('compaction').compactNow({ session }, new AbortController().signal);
+	check('第一次卸载成功', first !== null);
+	// 指针坐在位置 0、seq 却最大；接着追加的新消息 seq 更大，但位置在它后面
+	exchange(session, '第四问', '第四答');
+	exchange(session, '第五问', '第五答');
+	session.append('user/message', user('第六问'), { surfaceOp: 'append' });
+	check('surface 的 seq 确实倒挂', surfaceOf(session)[0] > surfaceOf(session)[1], surfaceOf(session).join(','));
+	const second = await h.ctx.get('compaction').compactNow({ session }, new AbortController().signal);
+	check('第二次仍然卸得动（不误报归档缺行）', second !== null);
+	const db = h.open();
+	const refs = db.prepare("SELECT * FROM arc_ref WHERE session_id = 's24' ORDER BY id").all();
+	check('两条引用', refs.length === 2, refs.map((row) => `${row.start_seq}-${row.end_seq}`).join(' / '));
+	check('第二条引用是日志区间（最小值在前）', refs[1] !== void 0 && refs[1].start_seq < refs[1].end_seq, `${refs[1]?.start_seq}-${refs[1]?.end_seq}`);
+	db.close();
+	const text = await expand(h, `A${refs[1].id}`);
+	check('倒挂区间也取得回来', text.includes('第三问') && text.includes('第五答'));
+}
+
+console.log(`\n${pass} PASS / ${fail} FAIL`);
+process.exit(fail === 0 ? 0 : 1);

@@ -99,6 +99,25 @@ const Config$1 = z.object({
 		maxEventChars: z.natural().default(defaults.archive.maxEventChars)
 	}),
 	/**
+	* Context compaction (ARC-02).
+	*
+	* `enabled: false` means this plugin neither provides nor takes over
+	* `ctx.compaction`; everything else (long-term memory, the archive) keeps
+	* working. `takeOver: false` keeps the feature off while leaving the door
+	* open for an operator who wants the backend object built but not mounted.
+	*
+	* The range bounds are the only policy knobs on purpose: this backend has no
+	* summariser and no trigger of its own. It serves the host's existing
+	* pressure / `/compact` calls and only unloads ranges it can give back
+	* verbatim. See `docs/arc02.md` for what happens when it cannot.
+	*/
+	arc02: z.object({
+		enabled: z.boolean().default(defaults.arc02.enabled),
+		takeOver: z.boolean().default(defaults.arc02.takeOver),
+		minNodes: z.natural().min(2).default(defaults.arc02.minNodes),
+		maxNodes: z.natural().min(4).default(defaults.arc02.maxNodes)
+	}),
+	/**
 	* Prefix every tool name carries. `memory_` is the ecosystem's de-facto
 	* standard, which is exactly why it collides: at least four other memory
 	* plugins ship `memory_search` / `memory_write` / `memory_forget`. The host

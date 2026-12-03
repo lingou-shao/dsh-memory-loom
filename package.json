@@ -29,6 +29,7 @@
     "lib",
     "test",
     "cordis.patch.yml",
+    "docs/arc02.md",
     "loom-e2e/REPORT.md",
     "LICENSE"
   ],

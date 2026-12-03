@@ -611,7 +611,7 @@ function buildTools(deps) {
 		}),
 		tool({
 			name: "memory_expand",
-			description: `按索引里的编号取回正文。E 开头是那几轮原始对话；F 开头是这条事实来源的原始对话（逐字，带说话人，不是摘要）；P 开头是一条长期规矩的原文；D 开头是一篇整理好的叙事；L 开头是搜索结果里那一段原话本身（L120 单独一句，L120-121 一整段问答）；T 是最近还没整理的对话。搜索结果里的 (#F12) 就是这个编号，需要原话时用它。一次最多返回约 ${config.index.expandBudgetTokens} token，长文会自动分页。`,
+			description: `按索引里的编号取回正文。E 开头是那几轮原始对话；F 开头是这条事实来源的原始对话（逐字，带说话人，不是摘要）；P 开头是一条长期规矩的原文；D 开头是一篇整理好的叙事；L 开头是搜索结果里那一段原话本身（L120 单独一句，L120-121 一整段问答）；A 开头是一段被压缩卸载的原文（A3 就是那条指针上写的编号）；T 是最近还没整理的对话。搜索结果里的 (#F12) 就是这个编号，需要原话时用它。一次最多返回约 ${config.index.expandBudgetTokens} token，长文会自动分页。`,
 			parameters: {
 				ref: {
 					type: "string",
@@ -628,7 +628,7 @@ function buildTools(deps) {
 				const identityId = deps.engine.identityOf(sessionId).id;
 				const ref = String(args.ref ?? "").trim().toUpperCase();
 				const offset = Math.max(0, Number(args.offset ?? 0) || 0);
-				const found = deps.index.body(identityId, ref);
+				const found = /^#?\s*A\s*#?\d+$/iu.test(ref) ? arc02Body(deps.engine.store, identityId, ref) : deps.index.body(identityId, ref);
 				if (!found.ok) return `没有取到：${found.reason}`;
 				const sliced = sliceByTokens(found.text, offset, deps.config.index.expandBudgetTokens);
 				if (sliced.piece.length === 0) return `第 ${offset + 1} 字之后没有内容了（全文 ${found.chars} 字）。`;
@@ -1719,6 +1719,15 @@ function diagnose(deps, sessionId) {
 	} catch (error) {
 		info("归档", `读不到：${clip(String(error?.message ?? error), 120)}`);
 	}
+	/*
+	* 压缩后端（ARC-02）。这一行必须**每次现查**，不能报「我们注册过」：插件
+	* 被卸载、别人后来抢了槽位、或者我们压根没接管，用户看到的都必须是实际
+	* 状态。`none` 不会被包装成 basic——没有压缩实现时，上下文满了就是满了。
+	*/
+	const compressor = arc02Report(engine.store, config, typeof deps.arc02 === "function" ? deps.arc02() : arc02StateOf(null));
+	if (compressor.level === "bad") bad("压缩后端", compressor.detail, compressor.hint);
+	else if (compressor.level === "ok") ok("压缩后端", compressor.detail);
+	else info("压缩后端", compressor.detail);
 	lines.push("", problems === 0 ? "结论：未发现故障 —— 库可读，三块 prompt 本轮都正常。" : `结论：发现 ${problems} 处问题。`);
 	if (problems > 0) lines.push(`下一步：${hints.length > 0 ? [...new Set(hints)].slice(0, 2).map((hint) => hint.replace(/。$/u, "")).join("；") + "。" : "把这份报告整段发给维护者。"}`);
 	return lines.join("\n");
