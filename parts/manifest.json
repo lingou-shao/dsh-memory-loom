@@ -22,6 +22,11 @@
 			"lines": 299
 		},
 		{
+			"src": "src/testmode.ts",
+			"file": "parts/testmode.jsfrag",
+			"lines": 126
+		},
+		{
 			"src": "src/engine/db.ts",
 			"file": "parts/engine/db.jsfrag",
 			"lines": 626

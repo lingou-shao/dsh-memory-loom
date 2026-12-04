@@ -18,6 +18,11 @@ function textOf(content) {
 function apply(ctx, config) {
 	validateConfig(config);
 	const logger = ctx.logger("memory-loom");
+	/*
+	* 测试模式必须在任何东西打开库之前切路径——引擎、工具、doctor 读的都是同一个
+	* `config` 对象，晚一步就有东西指着真实库了。默认关闭，关着时这一行不做事。
+	*/
+	if (config.testMode.enabled) enterTestMode(config, logger);
 	/**
 	* Everything the model reads passes through here on its way out: the two
 	* global protocol sections, the three per-session blocks, and every tool

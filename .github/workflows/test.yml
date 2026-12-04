@@ -51,10 +51,13 @@ jobs:
       - name: 自检
         run: npm test
 
-      - name: 归档与压缩后端回归
-        # 这两套要真的 cordis / SessionStore / ToolRuntime，`npm test` 里的 selftest 只测索引层，
+      - name: 归档 / 压缩后端 / 测试模式回归
+        # 这三套要真的 cordis / SessionStore / ToolRuntime，`npm test` 里的 selftest 只测索引层，
         # 所以单列一步。archive-01 守 `fidelity=exact` 的语义边界（结构往返、什么算有损）；
-        # arc02 守 ARC-02 的准入与注册状态（含延后注册的待注册窗口与抢槽位失败）。
+        # arc02 守 ARC-02 的准入与注册状态（含延后注册的待注册窗口与抢槽位失败）；
+        # testmode 守两相隔离（ingest 只写隔离库、eval 复制后工作且源库逐字节不变）。
+        # testmode 必须在这里，不能只留本地跑：它守的是「跑分不会写进真实记忆」，
+        # 而这正是所有读数的前提——本地跑过不等于回归门槛。
         # 其余 test/*.mjs 是历史实验脚本，有各自的读数依赖，仍不进 CI。
         #
         # 和下面那步同一个理由：失败原因要**不登录也能看见**。这一档的失败有两种，
@@ -64,7 +67,7 @@ jobs:
         run: |
           echo "host: $(uname -sm) / node $(node -v)"
           fail=0
-          for f in test/archive-01.mjs test/arc02.mjs; do
+          for f in test/archive-01.mjs test/arc02.mjs test/testmode.mjs; do
             log="$(mktemp)"
             printf '\n── %s\n' "$f"
             if node "$f" > "$log" 2>&1; then

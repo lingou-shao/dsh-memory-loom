@@ -1285,6 +1285,15 @@ function diagnose(deps, sessionId) {
 		info("版本", `运行 ${BUILD_VERSION}（库 schema 读不到：${clip(String(error?.message ?? error), 60)}）`);
 	}
 	/*
+	* 测试模式必须自己报出来。它把库搬到了临时目录，而症状是「昨天说的话今天全没了」——
+	* 如果 doctor 不说，唯一能被怀疑的就是「记忆坏了」。路径也报，跑完能去看那个文件。
+	*/
+	if (config.testMode?.enabled === true) {
+		const mode = testModeOf(config);
+		if (mode === "eval") info("测试模式", `评测（只读）· 源库 ${config.testMode.sourcePath ?? "?"} · 工作副本 ${config.testMode.resolvedPath ?? config.path} · 写入类工具已拒绝 · 整合已关闭`);
+		else info("测试模式", `建库（可写）· 库 ${config.testMode.resolvedPath ?? config.path} · 产品的库不会被打开`);
+	}
+	/*
 	* 时区和农历数据。这两条以前一条都不报，而它们的故障形态是**一句错话都没有**：
 	* 容器里 `TZ=UTC` 时，「今天」的零点比北京时间晚八小时，所有「今天该做的事」和
 	* 所有农历换算整体偏一天；`small-icu` 构建的 node 缺中文历法数据，农历月名会退化成
@@ -1738,14 +1747,19 @@ function diagnose(deps, sessionId) {
 * @param deps - engine and config.
 */
 function registerTools(ctx, deps) {
+	const readOnly = deps.config.testMode?.enabled === true && testModeOf(deps.config) === "eval";
 	for (const definition of buildTools(deps)) {
 		/*
 		* Remember the exact object, not the name: the guard's `get()` returns
 		* whatever the host stored, so identity is what separates "another
 		* plugin took this name" from "we took it earlier in this process".
+		*
+		* 只读评测里注册的是包装后的对象，所以进 `OWN_TOOLS` 的必须是包装后的那个——
+		* 放原对象进去，它会在冲突检查里被当成别人的工具。
 		*/
-		OWN_TOOLS.add(definition);
-		ctx.tools.register(definition);
+		const registered = readOnly && !testReadAllowed(definition.name, deps.config.toolPrefix) ? testReadOnlyTool(definition, deps.config.toolPrefix) : definition;
+		OWN_TOOLS.add(registered);
+		ctx.tools.register(registered);
 	}
 }
 

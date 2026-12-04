@@ -13695,3 +13695,67 @@ TypeError: Cannot read properties of undefined (reading 'compactNow')
 
 同类风险未处理：`archive-01.mjs` 的 `maintain(handlers, id, waitMs = 600)` 也是固定等待，超了只会让断言假红、
 不会崩。没证据不动它，记在这里。
+
+## §130 两相 testMode 从 bench 线移植回 main（2026-12-04）
+
+### 130.1 为什么移植，而不是重写
+
+`0.2.79-bench.4` 已经有可用的两相测试模式（`ingest` / `eval`，54 PASS），但它长在 `f14a265` 上：
+schema v10、16 个工具、没有 ARC。main 是 v12、17 个工具、带归档层与主体归属。
+差别不是「有没有这个开关」，所以移植要按 v12 重核，而不是复制文件。
+
+起点定为 `22ee651`（`fix/ci-probes-01`）而不是 `0044697`：后者两个 CI job 都是红的（2026-12-04 09:29Z），
+以它为基线的「CI 全绿」门在起点就不可达。`22ee651` 的 CI 两个 job 全绿（12:40Z 起）。
+
+### 130.2 落点：片段而不是产物
+
+`lib/index.js` 由 `parts/` 拼装，直接改产物下一次拼装就会丢。这次新增一个片段
+`src/testmode.ts` → `parts/testmode.jsfrag`（126 行，排在 `src/config.ts` 之后），其余落点：
+
+| 改动 | 片段 |
+|---|---|
+| `copyFileSync` / `tmpdir` 导入 | `parts/_header.jsfrag` |
+| `Config.testMode` 四个字段（`enabled` / `mode` / `readOnly` / `path`） | `parts/config.jsfrag` |
+| `TEST_READ_ONLY_SUFFIXES` / 两相入口 / 拒绝包装 / 白名单判定 | `parts/testmode.jsfrag`（新增） |
+| `apply` 里在开库前切路径 | `parts/index.jsfrag` |
+| 工具注册包一层、doctor 自报一相 | `parts/tools.jsfrag` |
+| `testMode` 类型 | `lib/index.d.ts` |
+
+拼装后：27 段 / 20,105 行 / 937,124 字节，`assemble --check` 通过（原 26 段 / 19,925 行 / 927,234 字节）。
+
+### 130.3 三处与 bench 线不同的地方
+
+1. **白名单补了 `attribution`。** bench 的六项是 search / expand / index / doctor / episodes / pack；
+   main 的第 17 个工具 `memory_attribution` 是只读自检，照抄会把它误拒，且拒绝文案会说「会改动记忆」。
+   白名单仍是白名单（默认拒绝），只是把这一项认成读。于是 main 上拒 10 个、放行 7 个。
+2. **拒绝文案自己过一次改名。** `testReadOnlyTool` 换掉的是 `execute`，`defineLoomTool` 那层统一改名
+   不经过它，所以 `toolPrefix: loom_` 时文案会指着一个不存在的 `memory_search`。包装里补了
+   `renameToolNames(text, prefix)`；`test/testmode.mjs` §11 钉住这条。
+3. **没有带 `triggerTokens: 0`。** 那是 bench.1 的建库侧改动，不属于 testMode。默认仍是 `2e4`，
+   §1 的断言从「默认 0」改成「默认仍是 20000」，正好用来证明这次没有顺手改产品默认值。
+   因此 `test/testmode.mjs` 的建库相在自己的配置里覆写 `triggerTokens: 0`——测试本地覆写，不是默认值。
+
+### 130.4 副本制的边界写清楚了
+
+`eval` 的保护对象是**源库**：字节复制（含 `-wal` / `-shm`）之后整场不再打开源库。副本内：
+
+- L0 照写（`lastUserText` 要从 L0 取当前问句，关了检索就没有 query）；
+- 维护 tick 照跑（过期、降权、去重、冲突、intake 扫描、备份快照），全部落副本；
+- 只有 consolidation 关闭——它才决定「不新增事实」。
+
+所以「facts/events 冻结」只能理解为「不新增」，不能写成「不修改」：`engine.maintain()` 仍会改状态列。
+按字面写「不写 L0 / 不跑维护 / 用只读连接」的验收，会把正确实现判成失败。
+
+### 130.5 验证
+
+| 项 | 结果 |
+|---|---|
+| `test/testmode.mjs` | **62 PASS / 0 FAIL**（bench 54 项 + 10 个拒写 + 7 个放行 + 前缀改名 + 默认值守卫） |
+| `test/archive-01.mjs` | 78 PASS |
+| `test/arc02.mjs` | 169 PASS |
+| `loom-e2e/*.mjs` | 见 130.6 |
+| `npm test` / `assemble --check` / `check-docs` | 全过 |
+| eval 端到端 | 源库 sha256 前后相同；facts/events/l0 三表计数不变 |
+
+CI：`test/testmode.mjs` 已加进步骤 9 的循环（步骤名改为「归档 / 压缩后端 / 测试模式回归」）。
+不加这一行，62 PASS 只是本地读数，下一个人改坏 `enterTestMode` 不会有任何东西红。

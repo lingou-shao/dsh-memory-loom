@@ -137,6 +137,38 @@ const Config$1 = z.object({
 	* is a different product, not a feature — see design.md §30.
 	*/
 	toolPrefix: z.string().default("memory_"),
+	/**
+	* 测试模式（跑分与 CI 用）。默认关闭；关着的时候下面这些代码一行都跑不到。
+	*
+	* 只读属于「评测」这一次运行，不属于产品：`enabled: false` 时读写、整合、
+	* 工具全部照旧。它存在的理由是——回放别人的对话时，那些轮次在插件眼里和
+	* 真实用户说的话没有区别，默认配置下跑一次分就会往真实库里写进几百条虚构
+	* 记忆，而且没有撤销。
+	*
+	* 两相的权限正好相反，所以必须分开：
+	*   - `ingest`：建库。捕获与整合都开，产物必须是一次性文件，不能是产品的 `path`；
+	*   - `eval`：给已有的库打分。文件按字节复制一份再工作，源库整场不打开；
+	*     写入类工具拒绝，整合关闭——事实与事件在整场评测里不新增，否则第 40 题
+	*     面对的是被第 12 题改过的库。
+	*
+	* 分开正是「分数可复现」的来源：同一个 ingest 库评两次，起点是同一批行。
+	* 建库与评测写在同一相里的做法做不到这一点——第二遍的库已经被第一遍改过。
+	*/
+	testMode: z.object({
+		enabled: z.boolean().default(false),
+		/**
+		* `auto` 跟着 `readOnly` 走（保留 0.2.79-bench.1 的写法）：
+		* `readOnly: false` 等于 `ingest`，其余等于 `eval`。
+		*/
+		mode: z.union(["auto", "eval", "ingest"]).default("auto"),
+		/** 旧别名；新配置写 `mode`，两者都给时 `mode` 优先。 */
+		readOnly: z.boolean().default(true),
+		/**
+		* `eval`：要打分的已有库（必填，且必须存在）。
+		* `ingest`：一次性库的位置（留空则在临时目录新建）。
+		*/
+		path: z.string().default("")
+	}),
 	maintenanceIntervalSeconds: z.natural().min(10).default(60),
 	l0: z.object({
 		/** Per-message storage cap. `0` stores the message verbatim. */
