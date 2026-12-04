@@ -13659,5 +13659,39 @@ detail="$(grep -a -m3 -F 'FAIL' "$log" | ... | cut -c1-800)"
 - 没动 `test/archive-01.mjs`、`test/arc02.mjs` 的任何断言，也没动 `lib/`。
 - §13 的 `耗时 < 2 s` 是**性能断言混在正确性套里**，本地 1000 次插入约 320 ms（6 倍余量）。它是嫌疑之一，
   但「嫌疑」不是证据：等注解指到它再谈，不先放宽门槛把红改绿。
-- 根因待下一轮注解回读。若注解指向 §11/§12 的 `DROP TABLE` / `ALTER TABLE ... RENAME`（插件连接还开着），
-  那是测试造前置状态的方式与 WAL 抢锁，改的是造台方式，不是产品。
+
+### 129.6 根因（当天补）：`host()` 里那个 `sleep(260)` 赌的是机器快慢
+
+上面的注解改造还没推，用户直接把日志贴了回来，一行就定位了：
+
+```
+test/arc02.mjs:402
+const result = await h.ctx.get('compaction').compactNow({ session }, new AbortController().signal);
+TypeError: Cannot read properties of undefined (reading 'compactNow')
+```
+
+`h.ctx.get('compaction')` 是 `undefined`。原因是产品**故意**延后一拍注册（`setTimeout(0)`：加载顺序不该决定谁拿到槽位，
+见 `lib/index.js` 里 `arc02Register` 的注释），而测试用 `await sleep(260)` 等它——**固定时长赌初始化能在 260 ms 内跑完**。
+
+实测这段初始化（开库 + 迁移到 v12 + 挂工具）本机要 **35–90 ms**（10 次，`ctx.plugin()` 返回到槽位可用）。
+260 ms 只是 3–7 倍余量，ubuntu runner 冷盘上偶发超过就中招。把它改成 `sleep(0)` 能稳定复现同一条堆栈
+（§1 用 `?.` 所以只出 FAIL，§2 第一个裸解引用就 TypeError）——**这就是 CI 上那个 5 s 红**。
+
+修法：`host()` 不再睡，改成等状态（`settle()`）：
+
+- 快路径：`ctx.get('compaction') !== undefined` 直接返回（注册成功 / 别人占着槽位都算定稿）；
+- 否则问产品自己的 `memory_doctor`：待注册窗口在它的「压缩后端」行里是明写的
+  （`none（注册已排期，下一拍生效）`），还在排期就继续等；
+- 15 s 超时抛错并带上 doctor 那一行原话——apply 真没跑成时，报的是状态，不是 `TypeError`。
+- `wait: false` 保持原样：§26 测的就是待注册窗口。
+
+**为什么不用轮询 `ctx.get('compaction')` 一条路**：`arc02.enabled=false`、`takeOver=false`、归档关闭这三类
+本来就不提供，槽位永远是空的，只轮询会白等满 15 s（§17 / §29 会各多 15 s）。
+
+自检：
+
+- 拿 `host({ wait: false })`（确定还在排期）调 `settle()`：**等之前 `undefined`，等之后 `compactNow` 是函数**；
+- 全套 **169 PASS / 0 FAIL**，连跑 5 轮；整套耗时从 **9 s 降到 3.1 s**（35 个 host × 260 ms 的冤枉等待没了）。
+
+同类风险未处理：`archive-01.mjs` 的 `maintain(handlers, id, waitMs = 600)` 也是固定等待，超了只会让断言假红、
+不会崩。没证据不动它，记在这里。

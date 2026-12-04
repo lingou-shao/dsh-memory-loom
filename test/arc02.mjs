@@ -95,6 +95,43 @@ class BasicCompactionEngine {
 class ThirdPartyEngine extends BasicCompactionEngine {}
 
 /**
+ * 等「压缩后端注册」这一拍落定。
+ *
+ * 注册本身在 `setTimeout(0)`（加载顺序不该决定谁拿到槽位，见 lib 里的注释），
+ * 而插件初始化要先开库、跑迁移：本机实测从 `ctx.plugin()` 到槽位可用 **35–90 ms**。
+ * 原来是固定 `sleep(260)`，靠 3–7 倍余量赌它够——2026-12-04 在 CI 上赌输了：
+ * `§10` 拿到 `undefined`，`TypeError: Cannot read properties of undefined
+ * (reading 'compactNow')`，ubuntu + node 24，本机连跑 25 轮复现不出来。
+ *
+ * 判据用产品自己的 doctor：待注册窗口在它的「压缩后端」行里是明写的
+ * （`none（注册已排期，下一拍生效）`）。不轮询 `ctx.get('compaction')` ——
+ * 「本就不提供」的用例（§17 / §29）会白等满超时。
+ * @param ctx - host context.
+ * @param ms - 上限；正常 10 ms 内返回，超时说明 apply 没跑成，要报出 doctor 原话。
+ */
+async function settle(ctx, ms = 15000) {
+	const deadline = Date.now() + ms;
+	let latest = '';
+	for (;;) {
+		if (ctx.get('compaction') !== undefined) return;
+		const tool = ctx.tools?.get?.('memory_doctor');
+		if (tool) {
+			try {
+				latest = await tool.execute({}, { agent: { id: 'probe' } });
+			} catch (error) {
+				latest = String(error?.message ?? error);
+			}
+			if (!latest.includes('注册已排期')) return;
+		}
+		if (Date.now() > deadline) {
+			const line = latest.split('\n').find((text) => text.includes('压缩后端')) ?? latest;
+			throw new Error(`压缩后端注册在 ${ms} ms 内没有定稿：${line.trim()}`);
+		}
+		await sleep(5);
+	}
+}
+
+/**
  * 起一个宿主：真 Context、真 SessionStore、真工具注册表，装本插件。
  * @param {object} [options]
  * @param {object} [options.arc02] arc02 配置覆写。
@@ -126,7 +163,7 @@ async function host({ arc02, prepare, before, configure, wait = true } = {}) {
 		Config: loom.Config,
 		inject: loom.inject
 	}, options);
-	await (wait ? sleep(260) : Promise.resolve());
+	if (wait) await settle(ctx);
 	return {
 		ctx,
 		fork,
