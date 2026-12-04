@@ -21,7 +21,7 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync,
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { createLoom, mockLlm } from './harness.mjs';
+import { TOOL_NAMES, createLoom, mockLlm } from './harness.mjs';
 
 const DAY = 86400000;
 const SESSION = 'probe-intake';
@@ -120,7 +120,8 @@ try {
   console.log('\n[1] 装好之后先检查一遍');
   const loom = createLoom({ dbPath });
   const tools = loom.toolNames();
-  check('多了第 16 个工具 memory_import', tools.length === 16 && tools.includes('memory_import'), `${tools.length} 个`);
+  const missingTools = TOOL_NAMES.filter((name) => !tools.includes(name));
+  check('工具表与完整名单一致（17 个，含 memory_import）', tools.length === TOOL_NAMES.length && missingTools.length === 0, `${tools.length} 个；缺 ${missingTools.join(',') || '无'}`);
   const list = String(await loom.call('memory_import', {}, SESSION));
   check('扫到别人的库', list.includes('memory.db') && list.includes('dsh-memory'), list.split('\n')[1] ?? '');
   check('扫到别人的 JSON 存储', list.includes('memory.json'), '');

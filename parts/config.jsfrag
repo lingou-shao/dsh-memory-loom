@@ -16,7 +16,7 @@ const DEFAULT_TOOL_PREFIX = "memory_";
 /** A tool name fragment: lowercase start, then name characters only. */
 const TOOL_PREFIX_PATTERN = /^[a-z][a-z0-9_]{0,23}$/u;
 /**
-* The 15 suffixes behind the prefix, in registration order.
+* The 17 suffixes behind the prefix, in registration order.
 *
 * Kept as data because three separate things need the same list: the collision
 * probe in `apply()` (which names have to be free), the renamer below (which
@@ -24,6 +24,13 @@ const TOOL_PREFIX_PATTERN = /^[a-z][a-z0-9_]{0,23}$/u;
 * second copy would drift, and the drift would be silent — the prompt would
 * keep telling the model to call `memory_search` while the registered tool is
 * `loom_search`.
+*
+* This list is the ONLY source for both jobs above, so a tool missing from it
+* is invisible to both: `memory_attribution` was added to the registry without
+* being added here, and the result was a tool that kept its `memory_` name under
+* `toolPrefix: loom_` and was never checked for a collision. The registry is now
+* asserted against it (loom-e2e/probe-collision.mjs, probe-intake.mjs), so the
+* next omission fails a probe instead of shipping.
 */
 const TOOL_SUFFIXES = [
 	"search",
@@ -38,6 +45,7 @@ const TOOL_SUFFIXES = [
 	"pack",
 	"index",
 	"doctor",
+	"attribution",
 	"demo",
 	"handoff",
 	"episodes",
