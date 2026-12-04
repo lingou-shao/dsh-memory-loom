@@ -22,6 +22,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { TOOL_NAMES, createLoom, mockLlm } from './harness.mjs';
+import { seedPreference } from './fixtures.mjs';
 
 const DAY = 86400000;
 const SESSION = 'probe-intake';
@@ -163,7 +164,14 @@ try {
   check('回话说已导入', done.includes('已导入') && done.includes('→ 4 条'), done.split('\n')[0] ?? '');
   check('回话说源文件没动', done.includes('源文件没动'), '');
   const grown = factsOf(await loom.call('memory_doctor', {}, SESSION));
-  check('事实表多了 3 条（那条要求进常驻区，不算事实）', grown === before + 3, `${before} → ${grown}`);
+  /*
+   * 4 条全部落成事实，包括那条「要求」。D1-F3-R1 之后外部文件里的要求不再进
+   * 常驻偏好区：文件能自证「有这么一句话」，证不了「是用户说的」，而偏好区
+   * 是每轮都在的位置。代价要在这里写出来，否则下一个人会以为是回归。
+   */
+  check('事实表多了 4 条（那条要求也按事实存放）', grown === before + 4, `${before} → ${grown}`);
+  const afterImport = loom.memoryBlock(SESSION);
+  check('那条要求没有进常驻偏好区', !afterImport.includes('提交前先跑一遍 lint'), afterImport.split('\n').find((row) => row.includes('偏好')) ?? '(没有偏好区)');
 
   // ── 5. 同一个文件导两次 ─────────────────────────────────────────────
   console.log('\n[5] 重复导入是空操作');
@@ -207,10 +215,15 @@ try {
   // 两条路都要堵：源文件自己标了 `active: 0` 的（A），和源文件没标、但本地
   // 已经收回过的（B，靠去重集合认）。
   const retiredRule = '用户要求每周五下班前把周报发到组里';
-  await loom.call('memory_write', { text: retiredRule, kind: 'instruction' }, SESSION);
+  /*
+   * 直接插偏好表，而不是 `memory_write(kind:'instruction')`：后者现在写不进
+   * 偏好区（没有可核验引文，主体恒 unknown）。这条断言测的是「收回一条**偏好**
+   * 之后它不能被导入复活」，所以夹具必须是偏好本身。
+   */
+  const retiredPref = seedPreference(loom.settings.path, retiredRule);
   // 编号按搜索结果取，不写死：前面几组已经往偏好表里塞过东西了。
   const foundRule = String(await loom.call('memory_search', { query: '周报' }, SESSION));
-  const ruleRef = /\(#(P\d+)\)/u.exec(foundRule)?.[1];
+  const ruleRef = new RegExp(`\\(#P${retiredPref}\\)`, 'u').test(foundRule) ? `P${retiredPref}` : undefined;
   check('新规矩能被搜到并拿到编号', ruleRef !== undefined, foundRule.split('\n')[0] ?? '');
   const retireDone = String(await loom.call('memory_forget', { ref: ruleRef }, SESSION));
   check('先把那条规矩收回', retireDone.includes('已移出') && retireDone.includes('周报'), retireDone);
@@ -256,8 +269,21 @@ try {
     check('原文里留了「它本来是计划」的痕迹', String(evidence?.evidence).includes('"wasPlan":true'), String(evidence?.evidence).slice(0, 80));
     const secret = db.prepare("SELECT COUNT(*) AS n FROM facts WHERE text LIKE '%sk-%'").get();
     check('密钥没有进库', Number(secret.n) === 0, '');
-    const instr = db.prepare("SELECT text FROM preferences WHERE text LIKE '%pnpm%'").get();
-    check('要求进了常驻偏好表', instr !== undefined, String(instr?.text ?? '(无)'));
+    /*
+     * D1-F3-R1：外部文件里的「要求」不再进 `preferences`（那是每轮都在的常驻
+     * 区）。文件能证明有那么一句话，证不了是谁说的。它现在是一条普通事实，
+     * 主体写着 unknown + external_import——内容没丢，只是不当成用户的规矩。
+     */
+    const prefRow = db.prepare("SELECT COUNT(*) AS n FROM preferences WHERE text LIKE '%pnpm%'").get();
+    check('要求没有进常驻偏好表', Number(prefRow.n) === 0, `${prefRow.n} 条`);
+    const instr = db.prepare("SELECT text, kind, evidence FROM facts WHERE text LIKE '%pnpm%'").get();
+    /*
+     * `kind` 仍是 `instruction`（文件说的），但主体是 unknown——偏好区与画像
+     * 都按主体判，不按标签判。读侧因此不会把它当用户的规矩；内容留在事实表里，
+     * `memory_search` 仍然找得到。
+     */
+    check('要求保留了 instruction 标签，但只当普通事实读', instr !== undefined && instr.kind === 'instruction', `${String(instr?.kind)}`);
+    check('主体标成 unknown / external_import', String(instr?.evidence).includes('"promisor":"unknown"') && String(instr?.evidence).includes('external_import'), String(instr?.evidence).slice(0, 80));
     const audit = db.prepare("SELECT COUNT(*) AS n FROM audit WHERE action = 'intake.import'").get();
     check('审计里有导入记录', Number(audit.n) >= 2, `${audit.n} 条`);
   } finally {
@@ -343,7 +369,9 @@ try {
     const turns = revivedDb.prepare("SELECT COUNT(*) AS n FROM facts WHERE text LIKE '%豆豆%'").get();
     check('对话原话没有当成记忆导进来', Number(turns.n) === 0, `${turns.n} 条`);
     const all = revivedDb.prepare('SELECT COUNT(*) AS n FROM facts').get();
-    check('事实数还是原来那 1 条', Number(all.n) === 1, `${all.n} 条`);
+    // 2 条：一条饮食偏好、一条「以后都用 pnpm」的要求。后者以前落在
+    // `preferences` 里，现在按事实存放（见第 8 节），所以总数从 1 变 2。
+    check('事实数还是原来那 2 条（不重复、不多出对话）', Number(all.n) === 2, `${all.n} 条`);
     const imported = revivedDb.prepare("SELECT COUNT(*) AS n FROM facts WHERE source LIKE 'import:memory-loom%'").get();
     check('没有一条来源标成自己的旧库', Number(imported.n) === 0, `${imported.n} 条`);
   } finally {

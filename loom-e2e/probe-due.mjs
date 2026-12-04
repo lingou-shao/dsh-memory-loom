@@ -20,6 +20,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { DAY, createLoom, mockLlm } from './harness.mjs';
 import { parseDue } from '../lib/index.js';
+import { writeAsUser } from './fixtures.mjs';
 
 const SESSION = 'probe-due-session';
 const root = mkdtempSync(join(tmpdir(), 'loom-due-'));
@@ -49,22 +50,28 @@ function check(label, ok, detail = '') {
  * someone re-states the same plan on a different day. The interesting part is
  * what the *code* does with that answer, not what the model says.
  */
-function twoStep(firstText, secondText, ttl = {}) {
+function twoStep(firstText, secondText, ttl = {}, quotes = {}) {
   let extractCalls = 0;
-  const plan = (text, ttl) => JSON.stringify({
+  /*
+   * `quote` 不是可选的礼貌字段：D1-F3 之后只有「引文能逐字落到一条 `user` 行」
+   * 的计划才算用户的计划。没有 quote 的抽取结果主体恒为 unknown，那条计划进
+   * 「责任主体未确认」，`memory_settle` 也会拒收——本探针要测的是「改期先问、
+   * 问了能不能落定」，所以这里必须给真实原话，而不是把断言放宽。
+   */
+  const plan = (text, ttl, quote) => JSON.stringify({
     title: '计划',
     summary: text,
     emotion: { valence: 0, arousal: 0, salience: 0.5 },
     impression: null,
     diary: null,
-    facts: [{ text, kind: 'plan', ttl, confidence: 0.9, aliases: [] }],
+    facts: [{ text, kind: 'plan', ttl, quote, confidence: 0.9, aliases: [] }],
   });
   return mockLlm((request) => {
     const system = String(request.system ?? '');
     if (system.includes('记忆整理器')) {
       extractCalls += 1;
-      if (extractCalls === 1) return plan(firstText, ttl.first === undefined ? ttlOf(firstText) : ttl.first);
-      return plan(secondText, ttl.second === undefined ? ttlOf(secondText) : ttl.second);
+      if (extractCalls === 1) return plan(firstText, ttl.first === undefined ? ttlOf(firstText) : ttl.first, quotes.first);
+      return plan(secondText, ttl.second === undefined ? ttlOf(secondText) : ttl.second, quotes.second);
     }
     return JSON.stringify({ results: [{ index: 0, relation: 'duplicate', target: 1, salience: 0.5, ttl: null }] });
   });
@@ -181,8 +188,9 @@ try {
   console.log('\n[3] 写进库里的是一条区间，不是编出来的某一天');
   {
     const { loom } = boot('write');
-    await loom.call('memory_write', { text: '用户打算下周去换个热水器', kind: 'plan' }, SESSION);
-    await loom.call('memory_write', { text: '用户打算过几天把简历改完', kind: 'plan' }, SESSION);
+    // 主体必须已确认（D1-F3），否则这两行进的是「责任主体未确认」区。
+    await writeAsUser(loom, { text: '用户打算下周去换个热水器', kind: 'plan' }, SESSION);
+    await writeAsUser(loom, { text: '用户打算过几天把简历改完', kind: 'plan' }, SESSION);
     await loom.turn(SESSION, '今天外面风挺大的', '嗯', { gapMs: 60000 });
     const block = loom.memoryBlock(SESSION);
     const ranged = /\[\d\d-\d\d~\d\d-\d\d · 截止\] 用户打算下周去换个热水器/u.test(block);
@@ -195,7 +203,7 @@ try {
 
   console.log('\n[4] 改时间：先问，别直接改');
   {
-    const { loom, dbPath } = boot('pending', { config: EAGER, llm: twoStep('用户打算下周去看房子', '用户打算下周一去看房子') });
+    const { loom, dbPath } = boot('pending', { config: EAGER, llm: twoStep('用户打算下周去看房子', '用户打算下周一去看房子', {}, { first: '我下周要去看房子', second: '改一下，我下周一去看房子' }) });
     /*
      * Push the virtual clock onto "now" before the first turn.
      *
@@ -241,7 +249,7 @@ try {
 
   console.log('\n[5] 否决之后不该再问一遍');
   {
-    const { loom, dbPath } = boot('reject', { config: EAGER, llm: twoStep('用户打算下周三去体检', '用户打算十二月二十号去体检') });
+    const { loom, dbPath } = boot('reject', { config: EAGER, llm: twoStep('用户打算下周三去体检', '用户打算十二月二十号去体检', {}, { first: '我下周三去体检', second: '体检改到十二月二十号' }) });
     await loom.turn(SESSION, '我下周三去体检', '好', { gapMs: 3 * DAY });
     await loom.settle(8);
     const first = onlyPlan(dbPath);
@@ -262,7 +270,7 @@ try {
   {
     const { loom, dbPath } = boot('fill', {
       config: EAGER,
-      llm: twoStep('用户打算去看房子', '用户打算去看房子', { second: '下周一' }),
+      llm: twoStep('用户打算去看房子', '用户打算去看房子', { second: '下周一' }, { first: '我打算去看房子', second: '下周一去看房子' }),
     });
     await loom.turn(SESSION, '我打算去看房子', '好', { gapMs: 3 * DAY });
     await loom.settle(8);

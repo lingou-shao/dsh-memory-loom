@@ -19,6 +19,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createLoom, MIN } from './harness.mjs';
+import { seedPreference } from './fixtures.mjs';
 
 const results = [];
 const check = (label, ok, detail = '') => results.push([label, Boolean(ok), detail]);
@@ -48,8 +49,9 @@ const setClock = (ts) => {
 /* ── 1. 时刻规矩 ─────────────────────────────────────────────────────── */
 await withLoom('clock', {}, async (loom) => {
   setClock(at(0));
-  await loom.call('memory_write', { text: '我喝热美式不加糖，不过下午三点后就不喝了，怕睡不着', kind: 'instruction' }, 's1');
-  await loom.call('memory_write', { text: '我尽量不加班到十点后，卷宗都白天整完', kind: 'instruction' }, 's1');
+  // 钟点规矩读的是常驻偏好区（`clockRules`），而偏好区不再接受 memory_write。
+  seedPreference(loom.settings.path, '我喝热美式不加糖，不过下午三点后就不喝了，怕睡不着');
+  seedPreference(loom.settings.path, '我尽量不加班到十点后，卷宗都白天整完');
   await loom.turn('s1', '今天卷宗整了一天', '辛苦了。', { at: at(0) });
 
   setClock(Date.parse('2026-03-30T17:25:00+08:00'));

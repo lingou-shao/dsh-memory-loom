@@ -61,7 +61,8 @@ jobs:
           node test/arc02.mjs
 
       - name: 端到端探针
-        # 76 个脚本（70 探针 + 6 场景），每个独立建库、跑完自己删；harness.mjs 是脚手架不是用例。
+        # 76 个脚本（70 探针 + 6 场景），每个独立建库、跑完自己删；harness.mjs 与
+        # fixtures.mjs 是脚手架不是用例。
         # 不 fail-fast：一次把坏的全看完，比修一个跑一次快。
         #
         # 失败的探针名要**不登录也能看见**：`::error` 会写成注解，而注解是公开可读的
@@ -71,7 +72,7 @@ jobs:
         run: |
           fail=0
           for f in loom-e2e/*.mjs; do
-            case "$f" in */harness.mjs) continue;; esac
+            case "$f" in */harness.mjs|*/fixtures.mjs) continue;; esac
             log="$(mktemp)"
             printf '\n── %s\n' "$f"
             if node "$f" > "$log" 2>&1; then

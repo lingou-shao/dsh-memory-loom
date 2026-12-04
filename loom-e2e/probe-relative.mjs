@@ -22,6 +22,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { createLoom } from './harness.mjs';
+import { writeAsUser } from './fixtures.mjs';
 
 const root = mkdtempSync(join(tmpdir(), 'loom-rel-'));
 const SESSION = 'relative';
@@ -140,8 +141,8 @@ const hitHead = /\[(?:\d{4}-)?(\d{2}-\d{2}) · fact/u.exec(hitLine)?.[1] ?? '';
 check('搜索结果里带上了换算后的日期', hitHead !== '' && stampIn(hitLine) === shift(hitHead, 2), hitLine);
 
 console.log('\n[5] 计划行：有期限的不重复补，没期限的才补');
-await main.loom.call('memory_write', { text: '用户说明天要去银行开个户', kind: 'plan' }, SESSION);
-await main.loom.call('memory_write', { text: '用户说前天就该去银行开户，一直拖到现在', kind: 'plan' }, SESSION);
+await writeAsUser(main.loom, { text: '用户说明天要去银行开个户', kind: 'plan' }, SESSION);
+await writeAsUser(main.loom, { text: '用户说前天就该去银行开户，一直拖到现在', kind: 'plan' }, SESSION);
 await main.loom.turn(SESSION, '还有什么', '没有了。');
 const planBlock = main.loom.memoryBlock(SESSION);
 const datedPlan = planBlock.split('\n').find((line) => line.includes('明天要去银行开个户')) ?? '';
