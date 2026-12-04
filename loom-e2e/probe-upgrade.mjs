@@ -22,6 +22,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { createLoom, DAY } from './harness.mjs';
+import { seedPreference, writeAsUser } from './fixtures.mjs';
 
 const SESSION = 'probe-upgrade';
 const root = mkdtempSync(join(tmpdir(), 'loom-upgrade-'));
@@ -90,7 +91,9 @@ try {
     // --- 用当前代码写一个库，再把它降级成 v1 ---
     const before = createLoom({ dbPath });
     await before.call('memory_write', { text: '用户养了一只猫叫锅贴', kind: 'fact' }, SESSION);
-    await before.call('memory_write', { text: '用户喜欢喝美式咖啡', kind: 'preference' }, SESSION);
+    // 偏好直接进 `preferences` 表：那正是 v1 里偏好待的地方，
+    // 而现在 `memory_write` 已经没有可核验引文、写不进去了（D1-F3）。
+    seedPreference(dbPath, '用户喜欢喝美式咖啡');
     await before.call('memory_write', { text: '用户打算明天去交材料', kind: 'plan' }, SESSION);
     await before.turn(SESSION, '锅贴今天又把杯子推下去了', '它就这样', { gapMs: 60_000 });
     /*
@@ -105,8 +108,17 @@ try {
     before.dispose();
     const factsBefore = query(dbPath, 'SELECT id, text, kind FROM facts ORDER BY id');
     const eventsBefore = query(dbPath, 'SELECT id, title FROM events ORDER BY id');
-    // 一条「升级前就已经过期」的计划。老版本也会这样：有 expires_at，三个新列为空。
+    /*
+     * 一条「升级前就已经过期」的计划，按 v1 的形状造：有 expires_at，三个新列为空，
+     * 且 `evidence` 里**没有** `promisor`。
+     *
+     * 最后这一条是关键。D1-F3 之后，明确写着 `promisor: "unknown"` 的行归「明确
+     * 非用户责任」，两段 SQL 都不收（助手承诺不该摆进用户的计划区）；只有「压根
+     * 没有这个键」的老行才落进「主体未确认」那栏。用现在的 `memory_write` 造一条
+     * 计划，它带的就是显式 unknown——那样造出来的不是老库，是新库。
+     */
     exec(dbPath, `UPDATE facts SET expires_at = ${Date.now() - 3 * DAY}, due_from = ${Date.now() - 3 * DAY}, ttl = 'absolute' WHERE kind = 'plan'`);
+    exec(dbPath, `UPDATE facts SET evidence = json_remove(evidence, '$.promisor', '$.promisorBasis', '$.promisorVersion') WHERE kind = 'plan'`);
     downgrade(dbPath);
     check('降级后确实少了列', !columns(dbPath, 'facts').includes('resolved_at'), columns(dbPath, 'facts').join(','));
     check('降级后版本号是 1', Number(query(dbPath, 'PRAGMA user_version')[0]['user_version']) === 1, '');
@@ -131,11 +143,19 @@ try {
     check('老的猫还在块里', block.includes('锅贴'), block.split('\n').find((row) => row.includes('锅贴')) ?? '(块里没有)');
     check('老的偏好还在块里', block.includes('美式'), block.split('\n').find((row) => row.includes('美式')) ?? '(块里没有)');
 
-    // --- 老计划：没有 nudged_at，第一次就该问 ---
+    /*
+     * --- 老计划：没有 `promisor`，所以按 D1-F3 只能中性展示 ---
+     *
+     * 升级前写进去的计划没有主体归属这一列，读侧判不出「这是他自己说要做的」
+     * 还是「助手替他排的」。取舍是宁可少提醒：进「责任主体未确认」区，不追问、
+     * 不编号、不能收尾。数据一条没少（上一段已经数过行数与原文），少的只是
+     * 那个我们其实没有证据的追问。
+     */
     const planLine = block.split('\n').find((row) => row.includes('交材料')) ?? '(块里没有这条)';
-    check('老计划进了「已到期」', planLine.includes('已到期'), planLine);
-    check('老计划第一次就问', planLine.includes('memory_resolve'), planLine);
-    check('老计划拿到了编号', /memory_resolve\(id=\d+/u.test(planLine), planLine);
+    check('老计划仍在块里（数据没丢）', planLine !== '(块里没有这条)', planLine);
+    check('老计划进了「责任主体未确认」区', block.includes('责任主体未确认') && planLine.includes('责任主体未确认'), planLine);
+    check('老计划不被追问', !planLine.includes('memory_resolve'), planLine);
+    check('老计划不编号（没有可用的 id）', !/memory_resolve\(id=\d+/u.test(planLine), planLine);
 
     // --- 医生报告不炸，且把老计划数进去 ---
     const doctor = await after.call('memory_doctor', {}, SESSION);
@@ -153,10 +173,18 @@ try {
     const dueRow = query(dbPath, 'SELECT expires_at, due_from FROM facts WHERE id = ?', plan2Id)[0];
     check('升级后新计划仍算出期限', dueRow.expires_at !== null && dueRow.due_from !== null, `${String(dueRow.due_from)}~${String(dueRow.expires_at)}`);
 
-    // --- 收尾一个老计划，写出来的事实不能有期限 ---
-    const oldPlanId = Number(/memory_resolve\(id=(\d+)/u.exec(planLine)?.[1] ?? 0);
-    const settled = await after.call('memory_resolve', { id: oldPlanId, outcome: 'done', note: '上午交的' }, SESSION);
-    check('老计划能收尾', String(settled).includes('办成了'), String(settled));
+    // --- 老计划收不了尾：没有主体证据，拒绝而不是替用户答 ---
+    const oldPlanRow = query(dbPath, "SELECT id FROM facts WHERE kind = 'plan' ORDER BY id LIMIT 1")[0];
+    const oldPlanId = Number(oldPlanRow.id);
+    const refused = String(await after.call('memory_resolve', { id: oldPlanId, outcome: 'done', note: '上午交的' }, SESSION));
+    check('老计划不能收尾（unknown 被拒）', refused.includes('责任主体没有确认'), refused);
+    const untouched = query(dbPath, 'SELECT resolved_at, outcome FROM facts WHERE id = ?', oldPlanId)[0];
+    check('被拒之后计划没被改动', untouched.resolved_at === null && untouched.outcome === null, `${String(untouched.resolved_at)}/${String(untouched.outcome)}`);
+
+    // --- 收尾一条主体明确的计划，写出来的事实不能有期限 ---
+    const fresh = await writeAsUser(after, { text: '用户打算明天去交材料', kind: 'plan' }, SESSION);
+    const settled = String(await after.call('memory_resolve', { id: fresh.id, outcome: 'done', note: '上午交的' }, SESSION));
+    check('主体明确的计划能收尾', settled.includes('办成了'), settled);
     const outcome = query(dbPath, 'SELECT text, expires_at, kind FROM facts ORDER BY id DESC LIMIT 1')[0];
     check('收尾事实没有期限', outcome.expires_at === null && outcome.kind === 'fact', `${String(outcome.expires_at)}/${String(outcome.kind)}`);
 

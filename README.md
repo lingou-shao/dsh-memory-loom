@@ -855,6 +855,10 @@ npm test        # 单元自测
 | `timezone`                                                | 空                                              | IANA 时区；空表示用宿主时区              |
 | `capture`                                                 | `true`                                         | 是否把每轮对话写入 L0                  |
 | `toolPrefix`                                              | `memory_`                                      | 17 个工具的名字前缀。装有别的记忆插件、又不想卸载时设成 `loom_`，提示词与工具描述里的名字会一起换（见 §6.1）。默认值不改成别的，因为共存有实际代价 |
+| `testMode.enabled`                                        | `false`                                        | 跑分与 CI 用的测试模式。**默认关闭，关着时读写、整合、工具全部照旧**——只读属于评测那一次运行，不是产品行为（见 §7.1） |
+| `testMode.mode`                                           | `auto`                                         | `ingest` 建库（只写隔离库，允许写入与整合）/ `eval` 评测（必须是已有库，按字节复制后工作，源库整场不打开，写入类工具拒绝，整合关闭）/ `auto` 跟着 `readOnly` |
+| `testMode.readOnly`                                       | `true`                                         | `0.2.79-bench.1` 的旧写法；`false` 等价 `ingest`，其余等价 `eval`。与 `mode` 同时给时 `mode` 优先 |
+| `testMode.path`                                           | 空                                              | `eval`：要打分的已有库（必填，且必须存在）；`ingest`：一次性库的位置（空则用临时目录） |
 | `l0.maxCharsPerMessage`                                   | `0`                                            | 单条消息存储上限。`0` = 全文落库，一个字不丢（v0.2.1 已修改：0.2.0 及以前硬编码 8000 字静默截断） |
 | `maintenanceIntervalSeconds`                              | `60`                                           | 后台维护与整合检查间隔                   |
 | `consolidation.enabled`                                   | `true`                                         | 关掉后**完全不整合**：不产生事件与事实，也不再调模型；原始对话照旧落 L0、`T` 尾巴照旧可见。省额度用这个（v0.2.7 已修复：此前该开关不生效，设 `false` 仍会整合） |
@@ -936,6 +940,41 @@ npm test        # 单元自测
 | `arc02.takeOver`                                          | `true`                                         | 槽位空着时是否真的挂上去。`false` 只是不注册，后端对象仍然建好 |
 | `arc02.minNodes`                                          | `4`                                            | 少于这么多 surface 节点不压缩：一条指针换一对问答不划算 |
 | `arc02.maxNodes`                                          | `120`                                          | 一次最多卸载多少个 surface 节点（只截到完整单位，不切开工具调用） |
+
+### 7.1 跑分：建库与评测是两次运行
+
+**只读不是产品行为。** `testMode.enabled: false`（默认）时插件照常读写真实库，下面所有内容都不执行：装好插件不打开这个开关，正式使用一点不受影响。
+
+跑别人的对话时，那些轮次和真实用户说的话在插件眼里没有区别，所以默认配置下跑一次分，就会往真实库里写进几百条虚构记忆——而且没有撤销。权限要求正好相反，所以必须分两相：
+
+| 相 | 干什么 | 库怎么处理 | 写入类工具 | 整合 |
+|---|---|---|---|---|
+| `ingest` | 回放语料、把库建出来 | 只写隔离路径（`path`，空则临时目录） | 可用 | 开 |
+| `eval` | 拿已有的库打分 | 按字节复制一份再工作，源库整场不打开 | 拒绝 | **关** |
+
+```yaml
+# 第一相：建库
+testMode:
+  enabled: true
+  mode: ingest
+  path: /path/to/bench/store.db   # 与产品的 path 相同会拒绝启动
+
+# 第二相：评测（通常另起一次安装 / 另一个进程）
+testMode:
+  enabled: true
+  mode: eval
+  path: /path/to/bench/store.db   # 必须已存在；空或不存在都直接报错
+```
+
+`eval` 具体做了什么：
+
+- **字节复制**源库（连 `-wal` / `-shm` 一起），之后不再打开源库；跑完它的 sha256 不变（`test/testmode.mjs` 按字节断言）；
+- 写入类工具（`memory_write` / `forget` / `settle` / `resolve` / `import` / `persona` / `identity` / `profile` / `demo` / `handoff`）一律返回拒绝文案，不写任何东西；读取类（`search` / `expand` / `episodes` / `index` / `doctor` / `pack` / `attribution`）照常；
+- **整合关闭**：已有的事实和事件在整场评测里不新增。不关的话，第 40 题面对的是被第 12 题改过的库；
+- **捕获保持开启**：评测对话仍写进副本的 L0。这是必要的——`lastUserText` 从 L0 取当前问句，关掉它检索就没有 query 了。写进的是一份马上丢弃的副本；
+- 副本里的后台维护（过期、降权、去重、备份）照跑，**只落在副本**；源库不被触碰。
+
+`eval` 的 `path` 必须已存在，是刻意的：空库跑出来的分是 0，而且不会报任何错。这是最难查的一类失败，比直接启动失败糟得多。
 
 ---
 

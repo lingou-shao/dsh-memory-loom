@@ -22,6 +22,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { createLoom, createLoomWithTimers, DAY, MIN } from './harness.mjs';
+import { writeAsUser } from './fixtures.mjs';
 
 const SESSION = 'probe-plan-outcome';
 const root = mkdtempSync(join(tmpdir(), 'loom-outcome-'));
@@ -98,7 +99,7 @@ try {
   {
     const { loom, dbPath } = boot('fact');
     await loom.call('memory_write', { text: '用户今天把车卖了', kind: 'fact' }, SESSION);
-    await loom.call('memory_write', { text: '用户明天要去医院复查', kind: 'plan' }, SESSION);
+    await writeAsUser(loom, { text: '用户明天要去医院复查', kind: 'plan' }, SESSION);
     await loom.turn(SESSION, '今天外面风挺大的', '嗯', { gapMs: MIN });
     const block = loom.memoryBlock(SESSION);
     const factRow = newest(dbPath, 'fact');
@@ -114,7 +115,7 @@ try {
   console.log('\n[2] 过了期限，块里提一句');
   {
     const { loom, dbPath } = boot('nudge');
-    await loom.call('memory_write', { text: '用户打算明天去交材料', kind: 'plan' }, SESSION);
+    await writeAsUser(loom, { text: '用户打算明天去交材料', kind: 'plan' }, SESSION);
     await loom.turn(SESSION, '今天外面风挺大的', '嗯', { gapMs: MIN });
     const fresh = loom.memoryBlock(SESSION);
     check('还没到期时不问', !fresh.includes('后来成了吗'), fresh.split('\n').find((row) => row.includes('交材料')) ?? '(无)');
@@ -137,7 +138,7 @@ try {
   console.log('\n[2b] 没有回音，隔两天再问一次');
   {
     const { loom, dbPath } = boot('reask');
-    await loom.call('memory_write', { text: '用户打算明天去交材料', kind: 'plan' }, SESSION);
+    await writeAsUser(loom, { text: '用户打算明天去交材料', kind: 'plan' }, SESSION);
     rewindPlans(dbPath);
     await loom.turn(SESSION, '这两天有点忙', '嗯', { gapMs: 5 * DAY });
     const firstLine = loom.memoryBlock(SESSION).split('\n').find((row) => row.includes('交材料')) ?? '(无)';
@@ -169,7 +170,7 @@ try {
   console.log('\n[2c] planNudgeDays=0 恢复成只问一次');
   {
     const { loom, dbPath } = boot('once', { retrieval: { planNudgeDays: 0 } });
-    await loom.call('memory_write', { text: '用户打算明天去交材料', kind: 'plan' }, SESSION);
+    await writeAsUser(loom, { text: '用户打算明天去交材料', kind: 'plan' }, SESSION);
     rewindPlans(dbPath);
     await loom.turn(SESSION, '这两天有点忙', '嗯', { gapMs: 5 * DAY });
     check('先问一次', loom.memoryBlock(SESSION).includes('后来成了吗'), '');
@@ -184,9 +185,9 @@ try {
   console.log('\n[2d] 名额不够时，最久没问的先问');
   {
     const { loom, dbPath } = boot('rotate');
-    await loom.call('memory_write', { text: '用户打算去交材料', kind: 'plan' }, SESSION);
-    await loom.call('memory_write', { text: '用户打算去看房', kind: 'plan' }, SESSION);
-    await loom.call('memory_write', { text: '用户打算去体检', kind: 'plan' }, SESSION);
+    await writeAsUser(loom, { text: '用户打算去交材料', kind: 'plan' }, SESSION);
+    await writeAsUser(loom, { text: '用户打算去看房', kind: 'plan' }, SESSION);
+    await writeAsUser(loom, { text: '用户打算去体检', kind: 'plan' }, SESSION);
     rewindPlans(dbPath, 1);
     // 最早那条十天前已经问过，另外两条从没问过。
     const oldest = rows(dbPath, "SELECT id FROM facts WHERE kind = 'plan' ORDER BY id ASC LIMIT 1")[0].id;
@@ -212,7 +213,7 @@ try {
   console.log('\n[3] 办成了 → 记成办成的事实');
   {
     const { loom, dbPath } = boot('done');
-    await loom.call('memory_write', { text: '用户打算明天去交材料', kind: 'plan' }, SESSION);
+    await writeAsUser(loom, { text: '用户打算明天去交材料', kind: 'plan' }, SESSION);
     rewindPlans(dbPath);
     await loom.turn(SESSION, '这两天有点忙', '嗯', { gapMs: 5 * DAY });
     const line = loom.memoryBlock(SESSION).split('\n').find((row) => row.includes('交材料')) ?? '';
@@ -244,7 +245,7 @@ try {
   console.log('\n[4] 没办成 → 也记成事实');
   {
     const { loom, dbPath } = boot('missed');
-    await loom.call('memory_write', { text: '用户打算明天去看房', kind: 'plan' }, SESSION);
+    await writeAsUser(loom, { text: '用户打算明天去看房', kind: 'plan' }, SESSION);
     rewindPlans(dbPath);
     await loom.turn(SESSION, '这两天有点忙', '嗯', { gapMs: 5 * DAY });
     const line = loom.memoryBlock(SESSION).split('\n').find((row) => row.includes('看房')) ?? '';
@@ -262,7 +263,7 @@ try {
   console.log('\n[4b] 不去了 → 第三种结局，不是「没办成」');
   {
     const { loom, dbPath } = boot('cancelled');
-    await loom.call('memory_write', { text: '用户打算周五去看房', kind: 'plan' }, SESSION);
+    await writeAsUser(loom, { text: '用户打算周五去看房', kind: 'plan' }, SESSION);
     const id = Number(newest(dbPath, 'plan').id);
     const line = loom.memoryBlock(SESSION).split('\n').find((row) => row.includes('看房')) ?? '';
     /*
@@ -304,7 +305,7 @@ try {
   console.log('\n[4c] 过了日子还是可以取消');
   {
     const { loom, dbPath } = boot('cancelled-late');
-    await loom.call('memory_write', { text: '用户打算明天去交材料', kind: 'plan' }, SESSION);
+    await writeAsUser(loom, { text: '用户打算明天去交材料', kind: 'plan' }, SESSION);
     rewindPlans(dbPath);
     await loom.turn(SESSION, '这两天有点忙', '嗯', { gapMs: 5 * DAY });
     const line = loom.memoryBlock(SESSION).split('\n').find((row) => row.includes('交材料')) ?? '';
@@ -331,8 +332,8 @@ try {
      */
     const dbPath = join(mkdtempSync(join(root, 'expired-')), 'loom.db');
     const { loom, timers } = createLoomWithTimers({ dbPath, config: { consolidation: { enabled: false } } });
-    await loom.call('memory_write', { text: '用户打算周五去看房', kind: 'plan' }, SESSION);
-    await loom.call('memory_write', { text: '用户打算周五去交材料', kind: 'plan' }, SESSION);
+    await writeAsUser(loom, { text: '用户打算周五去看房', kind: 'plan' }, SESSION);
+    await writeAsUser(loom, { text: '用户打算周五去交材料', kind: 'plan' }, SESSION);
     const idOf = (needle) => Number(rows(dbPath, "SELECT id FROM facts WHERE kind = 'plan' AND text LIKE ?", `%${needle}%`)[0].id);
     await loom.call('memory_resolve', { id: idOf('看房'), outcome: 'cancelled' }, SESSION);
     /*
@@ -369,7 +370,7 @@ try {
   console.log('\n[5b] 改期提案与「成了吗」不打架');
   {
     const { loom, dbPath } = boot('pending');
-    await loom.call('memory_write', { text: '用户打算下周去交材料', kind: 'plan' }, SESSION);
+    await writeAsUser(loom, { text: '用户打算下周去交材料', kind: 'plan' }, SESSION);
     const id = Number(newest(dbPath, 'plan').id);
     rewindPlans(dbPath);
     proposeDue(dbPath, id, Date.now() + 7 * DAY, Date.now() + 13 * DAY);
@@ -380,7 +381,7 @@ try {
     check('改期提案照常显示', line.includes('时间待确认'), line);
 
     // 没有提案的计划仍然会问——`pendingDue` 缺失时是 undefined，不是 null。
-    await loom.call('memory_write', { text: '用户打算明天去取快递', kind: 'plan' }, SESSION);
+    await writeAsUser(loom, { text: '用户打算明天去取快递', kind: 'plan' }, SESSION);
     rewindPlans(dbPath);
     await loom.turn(SESSION, '今天先这样', '好', { gapMs: MIN });
     const other = loom.memoryBlock(SESSION).split('\n').find((row) => row.includes('取快递')) ?? '(无)';
@@ -405,7 +406,7 @@ try {
   console.log('\n[6] doctor 把结果数出来');
   {
     const { loom, dbPath } = boot('doctor');
-    await loom.call('memory_write', { text: '用户打算明天去交材料', kind: 'plan' }, SESSION);
+    await writeAsUser(loom, { text: '用户打算明天去交材料', kind: 'plan' }, SESSION);
     rewindPlans(dbPath);
     await loom.turn(SESSION, '这两天有点忙', '嗯', { gapMs: 5 * DAY });
     const line = loom.memoryBlock(SESSION).split('\n').find((row) => row.includes('交材料')) ?? '';

@@ -13603,3 +13603,159 @@ UTC+8 下 1,335 行全部对上候选、0 行无匹配；换成 UTC+0 有 229 �
 - D-2 产品修复、短行漏记立项：都未启动。产品侧一行没动。
 - `LINE_NOTE` 对 facts / events 的同类风险（行尾括号本身是正文时也会被剥）只是推断：
   没有构造用例，也没有真实触发样本。要谈它，先拿自然触发数据来。
+
+## §129 归档与压缩后端回归在 Linux 上间歇红：先把「红在哪一行」变成公开的（2026-12-04）
+
+### 129.1 现象
+
+PR #41（`8c88381`，含探针两批修复）两个 job 分叉：`node 22` 全绿（步骤 9 用时 10 s、步骤 10 用时 3 min 13 s），
+`node 24` 在**步骤 9「归档与压缩后端回归」5 s 就红**，步骤 10 直接跳过。往回翻，同一目录在 `0044697`
+（node 22，15 s）与 `47103815962`（node 22 与 24）也红过。
+
+所以不是「node 24 专属」：**`archive-01` / `arc02` 在 ubuntu runner 上是间歇红**，node 22 也中过，
+只是 node 22 那次恰好绿了。5 s 与 15 s 两个时长说明红的两种形态可能不同（早崩 vs 跑完才失败）。
+
+### 129.2 本地复现不了
+
+| 环境 | archive-01 | arc02 |
+|---|---|---|
+| Windows / node 22.23.4（工作区与干净克隆各 1 次） | 78 PASS | 169 PASS |
+| Windows / node 24.11.0、24.23.0（干净克隆） | 78 PASS | 169 PASS |
+| 同上，连跑 25 轮 | 25×78 PASS | 25×169 PASS |
+| `TZ=UTC`（模拟 runner 时区） | 78 PASS | 169 PASS |
+
+干净克隆 = `git clone --branch fix/ci-probes-01` + 重新 `npm install`（node 24 的 npm 11 装了 30 个包）。
+**Windows 上 25 轮零失败不等于 Linux 上不会红**（§107.2 的教训反过来也成立），而日志要管理员权限：
+`GET /actions/jobs/{id}/logs` → `403 Must have admin rights`，注解只有一句 `exit code 1`。
+所以这一轮不改断言、不改产品代码——先让失败自己说出是哪一行。
+
+### 129.3 改法：步骤 9 也用注解，三种失败形态分开取
+
+与探针那步同一套机制（`::error` 写注解；注解匿名可读、日志不可读）。取值顺序是**先断言、再异常、最后尾部**：
+崩掉时尾部常常是噪音，反过来会把真正的那一行埋掉。
+
+```yaml
+detail="$(grep -a -m1 -E '^[[:space:]]*FAIL' "$log" | sed 's/^[[:space:]]*//' | cut -c1-600 || true)"
+[ -n "$detail" ] || detail="$(grep -a -m1 -E '(^|[^a-zA-Z])(Error|Exception):|^[[:space:]]+at ' "$log" | ... || true)"
+[ -n "$detail" ] || detail="$(grep -a -v '^[[:space:]]*$' "$log" | tail -n 3 | ... || true)"
+```
+
+另外把 `uname -sm` 与 `node -v` 打进步骤开头：注解里没有平台，就不要指望下一次能排除「Linux 和 Windows 差在哪」。
+
+### 129.4 顺带修掉的一个真 bug：`|| true` 不是装饰
+
+原探针循环在 runner 的 `bash -eo pipefail` 下，失败分支第一句是
+
+```bash
+detail="$(grep -a -m3 -F 'FAIL' "$log" | ... | cut -c1-800)"
+```
+
+`grep` 没匹配到 → 管道返回 1 → 赋值失败 → `-e` 让**整个脚本终止**，注解一行都没打印。
+也就是说：**探针崩了（没有 FAIL 行）时，注解仍是空的**——§107.2 想解决的正是这种情况，但只覆盖了「有 FAIL 行」的那一半。
+本地用 `set -euo pipefail` 复现：`bash run2.sh`（原样）→ 只输出 `rc=1`，无 `::error`；加 `|| true` 后断言失败 / 抛异常 / 半行输出三种形态都能出注解。
+
+### 129.5 这一轮没做
+
+- 没动 `test/archive-01.mjs`、`test/arc02.mjs` 的任何断言，也没动 `lib/`。
+- §13 的 `耗时 < 2 s` 是**性能断言混在正确性套里**，本地 1000 次插入约 320 ms（6 倍余量）。它是嫌疑之一，
+  但「嫌疑」不是证据：等注解指到它再谈，不先放宽门槛把红改绿。
+
+### 129.6 根因（当天补）：`host()` 里那个 `sleep(260)` 赌的是机器快慢
+
+上面的注解改造还没推，用户直接把日志贴了回来，一行就定位了：
+
+```
+test/arc02.mjs:402
+const result = await h.ctx.get('compaction').compactNow({ session }, new AbortController().signal);
+TypeError: Cannot read properties of undefined (reading 'compactNow')
+```
+
+`h.ctx.get('compaction')` 是 `undefined`。原因是产品**故意**延后一拍注册（`setTimeout(0)`：加载顺序不该决定谁拿到槽位，
+见 `lib/index.js` 里 `arc02Register` 的注释），而测试用 `await sleep(260)` 等它——**固定时长赌初始化能在 260 ms 内跑完**。
+
+实测这段初始化（开库 + 迁移到 v12 + 挂工具）本机要 **35–90 ms**（10 次，`ctx.plugin()` 返回到槽位可用）。
+260 ms 只是 3–7 倍余量，ubuntu runner 冷盘上偶发超过就中招。把它改成 `sleep(0)` 能稳定复现同一条堆栈
+（§1 用 `?.` 所以只出 FAIL，§2 第一个裸解引用就 TypeError）——**这就是 CI 上那个 5 s 红**。
+
+修法：`host()` 不再睡，改成等状态（`settle()`）：
+
+- 快路径：`ctx.get('compaction') !== undefined` 直接返回（注册成功 / 别人占着槽位都算定稿）；
+- 否则问产品自己的 `memory_doctor`：待注册窗口在它的「压缩后端」行里是明写的
+  （`none（注册已排期，下一拍生效）`），还在排期就继续等；
+- 15 s 超时抛错并带上 doctor 那一行原话——apply 真没跑成时，报的是状态，不是 `TypeError`。
+- `wait: false` 保持原样：§26 测的就是待注册窗口。
+
+**为什么不用轮询 `ctx.get('compaction')` 一条路**：`arc02.enabled=false`、`takeOver=false`、归档关闭这三类
+本来就不提供，槽位永远是空的，只轮询会白等满 15 s（§17 / §29 会各多 15 s）。
+
+自检：
+
+- 拿 `host({ wait: false })`（确定还在排期）调 `settle()`：**等之前 `undefined`，等之后 `compactNow` 是函数**；
+- 全套 **169 PASS / 0 FAIL**，连跑 5 轮；整套耗时从 **9 s 降到 3.1 s**（35 个 host × 260 ms 的冤枉等待没了）。
+
+同类风险未处理：`archive-01.mjs` 的 `maintain(handlers, id, waitMs = 600)` 也是固定等待，超了只会让断言假红、
+不会崩。没证据不动它，记在这里。
+
+## §130 两相 testMode 从 bench 线移植回 main（2026-12-04）
+
+### 130.1 为什么移植，而不是重写
+
+`0.2.79-bench.4` 已经有可用的两相测试模式（`ingest` / `eval`，54 PASS），但它长在 `f14a265` 上：
+schema v10、16 个工具、没有 ARC。main 是 v12、17 个工具、带归档层与主体归属。
+差别不是「有没有这个开关」，所以移植要按 v12 重核，而不是复制文件。
+
+起点定为 `22ee651`（`fix/ci-probes-01`）而不是 `0044697`：后者两个 CI job 都是红的（2026-12-04 09:29Z），
+以它为基线的「CI 全绿」门在起点就不可达。`22ee651` 的 CI 两个 job 全绿（12:40Z 起）。
+
+### 130.2 落点：片段而不是产物
+
+`lib/index.js` 由 `parts/` 拼装，直接改产物下一次拼装就会丢。这次新增一个片段
+`src/testmode.ts` → `parts/testmode.jsfrag`（126 行，排在 `src/config.ts` 之后），其余落点：
+
+| 改动 | 片段 |
+|---|---|
+| `copyFileSync` / `tmpdir` 导入 | `parts/_header.jsfrag` |
+| `Config.testMode` 四个字段（`enabled` / `mode` / `readOnly` / `path`） | `parts/config.jsfrag` |
+| `TEST_READ_ONLY_SUFFIXES` / 两相入口 / 拒绝包装 / 白名单判定 | `parts/testmode.jsfrag`（新增） |
+| `apply` 里在开库前切路径 | `parts/index.jsfrag` |
+| 工具注册包一层、doctor 自报一相 | `parts/tools.jsfrag` |
+| `testMode` 类型 | `lib/index.d.ts` |
+
+拼装后：27 段 / 20,105 行 / 937,124 字节，`assemble --check` 通过（原 26 段 / 19,925 行 / 927,234 字节）。
+
+### 130.3 三处与 bench 线不同的地方
+
+1. **白名单补了 `attribution`。** bench 的六项是 search / expand / index / doctor / episodes / pack；
+   main 的第 17 个工具 `memory_attribution` 是只读自检，照抄会把它误拒，且拒绝文案会说「会改动记忆」。
+   白名单仍是白名单（默认拒绝），只是把这一项认成读。于是 main 上拒 10 个、放行 7 个。
+2. **拒绝文案自己过一次改名。** `testReadOnlyTool` 换掉的是 `execute`，`defineLoomTool` 那层统一改名
+   不经过它，所以 `toolPrefix: loom_` 时文案会指着一个不存在的 `memory_search`。包装里补了
+   `renameToolNames(text, prefix)`；`test/testmode.mjs` §11 钉住这条。
+3. **没有带 `triggerTokens: 0`。** 那是 bench.1 的建库侧改动，不属于 testMode。默认仍是 `2e4`，
+   §1 的断言从「默认 0」改成「默认仍是 20000」，正好用来证明这次没有顺手改产品默认值。
+   因此 `test/testmode.mjs` 的建库相在自己的配置里覆写 `triggerTokens: 0`——测试本地覆写，不是默认值。
+
+### 130.4 副本制的边界写清楚了
+
+`eval` 的保护对象是**源库**：字节复制（含 `-wal` / `-shm`）之后整场不再打开源库。副本内：
+
+- L0 照写（`lastUserText` 要从 L0 取当前问句，关了检索就没有 query）；
+- 维护 tick 照跑（过期、降权、去重、冲突、intake 扫描、备份快照），全部落副本；
+- 只有 consolidation 关闭——它才决定「不新增事实」。
+
+所以「facts/events 冻结」只能理解为「不新增」，不能写成「不修改」：`engine.maintain()` 仍会改状态列。
+按字面写「不写 L0 / 不跑维护 / 用只读连接」的验收，会把正确实现判成失败。
+
+### 130.5 验证
+
+| 项 | 结果 |
+|---|---|
+| `test/testmode.mjs` | **62 PASS / 0 FAIL**（bench 54 项 + 10 个拒写 + 7 个放行 + 前缀改名 + 默认值守卫） |
+| `test/archive-01.mjs` | 78 PASS |
+| `test/arc02.mjs` | 169 PASS |
+| `loom-e2e/*.mjs` | 见 130.6 |
+| `npm test` / `assemble --check` / `check-docs` | 全过 |
+| eval 端到端 | 源库 sha256 前后相同；facts/events/l0 三表计数不变 |
+
+CI：`test/testmode.mjs` 已加进步骤 9 的循环（步骤名改为「归档 / 压缩后端 / 测试模式回归」）。
+不加这一行，62 PASS 只是本地读数，下一个人改坏 `enterTestMode` 不会有任何东西红。

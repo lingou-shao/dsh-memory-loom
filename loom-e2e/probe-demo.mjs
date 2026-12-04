@@ -18,6 +18,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { createLoom } from './harness.mjs';
+import { writeAsUser } from './fixtures.mjs';
 
 const SESSION = 'probe-demo-session';
 const root = mkdtempSync(join(tmpdir(), 'loom-demo-probe-'));
@@ -116,7 +117,7 @@ try {
     const empty = String(await loom.call('memory_doctor', {}, SESSION));
     check('没有计划时不报「下一步」', !empty.includes('· 下一步'), '空报告不该多一行噪音');
 
-    await loom.call('memory_write', { text: '下周五去体检', kind: 'plan' }, SESSION);
+    await writeAsUser(loom, { text: '下周五去体检', kind: 'plan' }, SESSION);
     const doc = String(await loom.call('memory_doctor', {}, SESSION));
     const line = doc.split('\n').find((row) => row.startsWith('· 下一步')) ?? '';
     check('有计划时报出「下一步」', line.length > 0);
@@ -138,7 +139,7 @@ try {
   console.log('\n[4] 再问间隔跟着配置走，不写死在文案里');
   {
     const { loom } = boot('gap', { retrieval: { planNudgeDays: 0 } });
-    await loom.call('memory_write', { text: '下周五去体检', kind: 'plan' }, SESSION);
+    await writeAsUser(loom, { text: '下周五去体检', kind: 'plan' }, SESSION);
     const line = String(await loom.call('memory_doctor', {}, SESSION))
       .split('\n')
       .find((row) => row.startsWith('· 下一步')) ?? '';
@@ -149,7 +150,7 @@ try {
   console.log('\n[5] 没日期的计划不承诺日期');
   {
     const { loom } = boot('nodate');
-    await loom.call('memory_write', { text: '打算换工作', kind: 'plan' }, SESSION);
+    await writeAsUser(loom, { text: '打算换工作', kind: 'plan' }, SESSION);
     const block = String(loom.memoryBlock(SESSION));
     const line = block.split('\n').find((row) => row.includes('换工作')) ?? '';
     check('没解析出日期的计划渲染成「未定期限」', line.includes('未定期限'), line);

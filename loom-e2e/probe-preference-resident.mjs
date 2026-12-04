@@ -16,6 +16,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createLoom, MIN } from './harness.mjs';
+import { seedPreference } from './fixtures.mjs';
 
 const results = [];
 const check = (label, ok, detail = '') => results.push([label, Boolean(ok), detail]);
@@ -37,8 +38,8 @@ const withLoom = async (name, overrides, body) => {
 
 // 1. 默认配置：偏好常驻
 await withLoom('on', {}, async (loom) => {
-  await loom.call('memory_write', { text: '我不吃香菜，点外卖一定要备注', kind: 'instruction' }, 's1');
-  await loom.call('memory_write', { text: '叫我老张，别叫老板', kind: 'instruction' }, 's1');
+  seedPreference(loom.settings.path, '我不吃香菜，点外卖一定要备注');
+  seedPreference(loom.settings.path, '叫我老张，别叫老板');
 
   const blocks = [];
   for (const query of ['记得我不吃香菜吗', '今天天气不错', '帮我看看这段代码', '这个 bug 怎么修']) {
@@ -56,7 +57,7 @@ await withLoom('on', {}, async (loom) => {
 
 // 2. 关掉常驻：无关话题不再带出偏好，但明确命中关键词时仍能召回
 await withLoom('off', { retrieval: { residentPreferences: 0 } }, async (loom) => {
-  await loom.call('memory_write', { text: '我不吃香菜，点外卖一定要备注', kind: 'instruction' }, 's1');
+  seedPreference(loom.settings.path, '我不吃香菜，点外卖一定要备注');
 
   await loom.turn('s1', '今天天气不错', '适合出门。', { gapMs: 2 * MIN });
   const unrelated = loom.memoryBlock('s1');
@@ -69,9 +70,9 @@ await withLoom('off', { retrieval: { residentPreferences: 0 } }, async (loom) =>
 
 // 3. 超出常驻上限的偏好，仍能被明确的关键词召回
 await withLoom('overflow', { retrieval: { residentPreferences: 1 } }, async (loom) => {
-  await loom.call('memory_write', { text: '我讨厌开会，超过半小时的会直接走', kind: 'instruction' }, 's1');
-  await loom.call('memory_write', { text: '我的生日是三月十二号', kind: 'instruction' }, 's1');
-  await loom.call('memory_write', { text: '我对花生过敏，很严重', kind: 'instruction' }, 's1');
+  seedPreference(loom.settings.path, '我讨厌开会，超过半小时的会直接走');
+  seedPreference(loom.settings.path, '我的生日是三月十二号');
+  seedPreference(loom.settings.path, '我对花生过敏，很严重');
 
   await loom.turn('s1', '花生过敏要注意什么', '避免交叉污染，外卖要问清楚。', { gapMs: 2 * MIN });
   const block = loom.memoryBlock('s1');

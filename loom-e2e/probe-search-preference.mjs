@@ -22,6 +22,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createLoom, MIN } from './harness.mjs';
+import { seedPreference } from './fixtures.mjs';
 
 const results = [];
 const check = (label, ok, detail = '') => results.push([label, Boolean(ok), detail]);
@@ -43,11 +44,12 @@ const withLoom = async (name, overrides, body) => {
 
 // 1–4. 能搜到、能取回、同号不误删、退休后三处一致
 await withLoom('basic', {}, async (loom) => {
-  // 四条 instruction：前三条被常驻带走，第四条（香菜）落在常驻之外
-  await loom.call('memory_write', { text: '我不吃香菜', kind: 'instruction' }, 's1');
-  await loom.call('memory_write', { text: '叫我老张', kind: 'instruction' }, 's1');
-  await loom.call('memory_write', { text: '我早上不看邮件', kind: 'instruction' }, 's1');
-  await loom.call('memory_write', { text: '我对花生过敏，很严重', kind: 'instruction' }, 's1');
+  // 四条常驻偏好：前三条被常驻带走，第一条（香菜）落在常驻之外。
+  // 直接插 `preferences`：D1-F3 之后 `memory_write` 写不进偏好区了（见 fixtures.mjs）。
+  seedPreference(loom.settings.path, '我不吃香菜');
+  seedPreference(loom.settings.path, '叫我老张');
+  seedPreference(loom.settings.path, '我早上不看邮件');
+  seedPreference(loom.settings.path, '我对花生过敏，很严重');
   await loom.call('memory_write', { text: '我喜欢爬山' }, 's1');
 
   const hit = String(await loom.call('memory_search', { query: '香菜' }, 's1'));
@@ -85,7 +87,7 @@ await withLoom('basic', {}, async (loom) => {
 
 // 5. permanent 真删
 await withLoom('purge', {}, async (loom) => {
-  await loom.call('memory_write', { text: '我不吃香菜', kind: 'instruction' }, 's1');
+  seedPreference(loom.settings.path, '我不吃香菜');
   const purged = String(await loom.call('memory_forget', { ref: 'P3', permanent: true }, 's1'));
   // P3 不存在（只有一条），这里换成真编号
   check('不存在的编号给出「没有忘记」', purged.includes('没有忘记 P3'), purged);
@@ -116,7 +118,7 @@ await withLoom('purge', {}, async (loom) => {
 
   const loom = createLoom({ dbPath, config });
   try {
-    await loom.call('memory_write', { text: '我对花生过敏', kind: 'instruction' }, 's2');
+    seedPreference(dbPath, '我对花生过敏', { sessionId: 's2' });
     await loom.call('memory_write', { text: '我住在城东' }, 's2');
 
     const cross = String(await loom.call('memory_search', { query: '花生过敏', identity: 'friend-1' }, 's1'));
@@ -153,8 +155,13 @@ await withLoom('purge', {}, async (loom) => {
 // 挡不住 —— 所以工具自己把它当 F12 解析。`id="P3"` 是另一种错，但那个由宿主
 // 的参数校验先拦下（`id` 声明为 integer），我们这里只证明宿主确实拦了。
 await withLoom('handle', {}, async (loom) => {
-  await loom.call('memory_write', { text: '我不吃香菜', kind: 'instruction' }, 's1');
+  /*
+   * 两条**事实**，F1 是爬山。这里不能再用 `kind:'instruction'` 来「占掉 P 号」：
+   * D1-F3 之后 instruction 已经没有可核验的引文，落库就是 fact（主体 unknown），
+   * 于是它会占掉 F1，而断言「F1 等于爬山」就永远不成立。偏好号的例子在第 1 节。
+   */
   await loom.call('memory_write', { text: '我喜欢爬山' }, 's1');
+  await loom.call('memory_write', { text: '我住在城东' }, 's1');
 
   const bareInRef = String(await loom.call('memory_forget', { ref: '99' }, 's1'));
   check('ref 里的裸数字当事实号（不是语法错）', bareInRef.includes('没有删除 #99'), bareInRef);

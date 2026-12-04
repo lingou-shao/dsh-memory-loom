@@ -41,15 +41,19 @@ const DIALOGUES = [
 ];
 
 /**
- * v0.2.77 那版单段提示词的「规则 + 输出形状」部分的 sha256（到「对话：」之前，
- * 2,177 字）。这一版不改单段提示词，所以它必须原样保持——四套读数「零差异」
- * 这句话有一半建立在它上面。
+ * 单段提示词里「规则 + 输出形状」部分（到「对话：」之前）的当前指纹：2,521 字。
  *
- * 将来要改规则，就更新这个常量；但更新之前先确认批量侧同步改了，否则
- * 「批量与单段只差指代」这条就不成立了，而下面那组断言只会看见条数对、看不见
- * 内容对不上。
+ * 它**不再是 v0.2.77 的逐字节基线**。规则块在 0.2.78–0.2.79 之间长过（D1-F3
+ * 加了说话者归属与 quote 的硬判据），「与 v0.2.77 逐字节相同」这条已经不再
+ * 成立——它当时唯一的作用是每次改提示词都红一次，而红本身不说明任何事。
+ *
+ * 现在它是一条**变更探测器**：值变了就该有人停下来确认「改的是规则本身」，
+ * 并且批量侧同步改了（两边的规则同源，只差指代）。指纹只能证明「变了」，
+ * 证不了「规则还在」，所以下面还钉了几条语义断言——那几条才是防止把规则删空
+ * 之后只剩长度的护栏。
  */
-const RULES_SHA_0277 = '59bc39feef72cfdabf6b2aac0671e7bb8381bfe7913731f20588cf313aded7bb';
+const RULES_SHA = '3c237819c52427c2c6ed09d5ed7052a41ce03d0bb8d4c4c08d08a0363638921f';
+const RULES_LEN = 2521;
 
 let pass = 0;
 let failed = 0;
@@ -161,8 +165,18 @@ try {
   const singleRules = rulesOf(singlePrompt);
   const rulesHead = singlePrompt.slice(0, singlePrompt.indexOf('\n对话：'));
   const rulesSha = createHash('sha256').update(rulesHead, 'utf8').digest('hex');
-  check('单段规则块与 v0.2.77 逐字节相同', rulesSha === RULES_SHA_0277, `${rulesHead.length} 字，sha256 ${rulesSha.slice(0, 12)}…`);
-  check('规则块长度仍是 2,177 字', rulesHead.length === 2177, `实际 ${rulesHead.length}`);
+  check('规则块指纹与当前版本一致（2,521 字）', rulesSha === RULES_SHA && rulesHead.length === RULES_LEN, `${rulesHead.length} 字，sha256 ${rulesSha.slice(0, 12)}…`);
+  /*
+   * 语义断言：这几条是「少了就会静默写坏数据」的判据，不是措辞偏好。改字可以，
+   * 删掉不行——删掉之后提示词照样能跑、JSON 照样合法，坏的是库里的归属。
+   */
+  check('规则块仍要求按行首标签认说话者', rulesHead.includes('说话者只按行首标签认'), '');
+  check('规则块仍要求 quote 与主语同边', rulesHead.includes('quote 必须和主语同一边'), '');
+  check('规则块仍要求「写不出 quote 就删掉这条」', rulesHead.includes('写不出 quote 的事实'), '');
+  check('规则块仍要求时间短语原样抄、由代码换算', rulesHead.includes('一个字都不要改') && rulesHead.includes('换算由代码做'), '');
+  check('规则块仍分开 plan 与 instruction', rulesHead.includes('kind 标为 plan') && rulesHead.includes('kind 标为 instruction'), '');
+  check('规则块仍排除寒暄与密钥', rulesHead.includes('任何密钥或密码'), '');
+  check('输出形状仍带 quote/subject/attr/value 四列', rulesHead.includes('"quote":"","subject":"","attr":"","value":null'), '');
   check('规则条数相同', batchRules.length === singleRules.length, `批量 ${batchRules.length} / 单段 ${singleRules.length}`);
   const differing = batchRules.filter((row, index) => row !== singleRules[index]);
   /*

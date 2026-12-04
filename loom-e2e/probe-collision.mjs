@@ -19,7 +19,7 @@ import { join } from 'node:path';
 import { Context } from '@deepseek-ai/cordis';
 import ToolRuntime from '@deepseek-ai/dsh-tools';
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt';
-import { createLoom } from './harness.mjs';
+import { TOOL_NAMES, createLoom } from './harness.mjs';
 import { apply, Config } from '../lib/index.js';
 
 let pass = 0;
@@ -180,8 +180,15 @@ const sections = (ctx) => [...ctx.systemPrompt.layers.merge(undefined, (layer) =
   // `toolNames()` 是整张表，含预置的三个占名工具；我们自己注册的只看 loom_ 前缀。
   const names = loom.toolNames().filter((name) => name.startsWith('loom_'));
   const all = loom.toolNames();
-  check('装得上了', names.length === 16, `${names.length} 个自己的工具，表里共 ${all.length} 个`);
-  check('16 个名字全换了前缀', names.length === 16 && all.length === 19, names.slice(0, 3).join(','));
+  /*
+   * 按完整的名字表比对，不只是数字：工具少一个不会报错，只会让模型少一条路。
+   * 前缀是把 `memory_` 换成 `loom_`，所以期望集是推导出来的，不是抄一份数字。
+   */
+  const expected = TOOL_NAMES.map((name) => name.replace(/^memory_/u, 'loom_'));
+  const missing = expected.filter((name) => !names.includes(name));
+  const extra = names.filter((name) => !expected.includes(name));
+  check('装得上了', missing.length === 0 && extra.length === 0, `${names.length} 个自己的工具，表里共 ${all.length} 个；缺 ${missing.join(',') || '无'}，多 ${extra.join(',') || '无'}`);
+  check('17 个名字全换了前缀', names.length === expected.length && all.length === expected.length + 3, names.slice(0, 3).join(','));
   check('别人占着的三个名字我们一个都没碰', ['memory_search', 'memory_write', 'memory_forget'].every((n) => !names.includes(n)));
   check('memory_search 仍然是别人的', loom.shared.tools.get('memory_search')?.description === 'occupied by another plugin');
   check('协议里教模型用的是新名字', /loom_search/u.test(loom.protocol()) && !/memory_search/u.test(loom.protocol()), '');

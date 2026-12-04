@@ -13,12 +13,18 @@
  * remember without being asked"; facts answer "what is relevant right now". The
  * first question has to be answered first, or a long fact list pushes it past
  * the point where the model is still reading carefully.
+ *
+ * 夹具说明（D1-F3 之后）：`memory_write` 写出的东西主体恒为 `unknown`，既进不了
+ * 偏好区也进不了「你说过要做的事」。这个探针测的是**区之间的关系**，所以用
+ * `fixtures.mjs` 把主体补成 user——只补这一列，落库、解析、去重全走产品代码。
+ * 第 [0] 节先确认夹具自己的分词没跟产品漂开，否则后面的红是夹具的错。
  */
 
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createLoom } from './harness.mjs';
+import { seedPreference, tokenSample, writeAsUser } from './fixtures.mjs';
 
 const SESSION = 'probe-zone-session';
 const root = mkdtempSync(join(tmpdir(), 'loom-zones-'));
@@ -91,11 +97,22 @@ function roughTokens(text) {
 }
 
 try {
+  console.log('\n[0] 夹具的分词与产品一致');
+  {
+    // 偏好行是直接插进 `preferences` 的，`tokens` 由 fixtures 自己算；算错就
+    // 搜不到，而表现会像「偏好区坏了」。拿引擎自己写过的一行对一次。
+    const loom = boot('fixture-check');
+    await loom.call('memory_write', { text: '用户对香菜过敏，点外卖一定要备注' }, SESSION);
+    const sample = tokenSample(loom.settings.path, '用户对香菜过敏，点外卖一定要备注');
+    check('fixtures.indexText 与引擎 tokens 逐字相同', sample.engine === sample.fixture, sample.engine === sample.fixture ? `${sample.engine.split(' ').length} 个 token` : `引擎 ${sample.engine.slice(0, 60)} / 夹具 ${sample.fixture.slice(0, 60)}`);
+    loom.dispose();
+  }
+
   console.log('\n[1] 事实吃满预算时，偏好区必须还在');
   {
     // A deliberately cramped budget: 24 facts cannot fit next to anything.
     const loom = boot('crowded', { retrieval: { budgetTokens: 400, hardCapTokens: 450 } });
-    for (const text of PREFERENCES) await loom.call('memory_write', { text, kind: 'instruction' }, SESSION);
+    for (const text of PREFERENCES) seedPreference(loom.settings.path, text);
     for (const text of FILLER) await loom.call('memory_write', { text }, SESSION);
     // Every fact starts with 「用户」, so this one bigram matches all 24 and the
     // fact zone really does fight the preference zone for the budget. With a
@@ -115,8 +132,8 @@ try {
   console.log('\n[2] 顺序：偏好 → 计划 → 事实 → 事件');
   {
     const loom = boot('order');
-    for (const text of PREFERENCES) await loom.call('memory_write', { text, kind: 'instruction' }, SESSION);
-    await loom.call('memory_write', { text: '用户打算明天去银行开一张储蓄卡', kind: 'plan' }, SESSION);
+    for (const text of PREFERENCES) seedPreference(loom.settings.path, text);
+    await writeAsUser(loom, { text: '用户打算明天去银行开一张储蓄卡', kind: 'plan' }, SESSION);
     for (const text of FILLER.slice(0, 8)) await loom.call('memory_write', { text }, SESSION);
     await loom.turn(SESSION, '今天外面风挺大的', '嗯', { gapMs: 60000 });
 
@@ -133,7 +150,7 @@ try {
   console.log('\n[3] 总预算不涨');
   {
     const loom = boot('budget', { retrieval: { budgetTokens: 500, hardCapTokens: 700 } });
-    for (const text of PREFERENCES) await loom.call('memory_write', { text, kind: 'instruction' }, SESSION);
+    for (const text of PREFERENCES) seedPreference(loom.settings.path, text);
     for (const text of FILLER) await loom.call('memory_write', { text }, SESSION);
     await loom.turn(SESSION, '今天外面风挺大的', '嗯', { gapMs: 60000 });
     const block = loom.memoryBlock(SESSION);
@@ -147,7 +164,7 @@ try {
   console.log('\n[4] residentPreferences: 0 时偏好区回到检索驱动');
   {
     const loom = boot('resident-off', { retrieval: { residentPreferences: 0 } });
-    for (const text of PREFERENCES) await loom.call('memory_write', { text, kind: 'instruction' }, SESSION);
+    for (const text of PREFERENCES) seedPreference(loom.settings.path, text);
     await loom.turn(SESSION, '今天外面风挺大的', '嗯', { gapMs: 60000 });
     const block = loom.memoryBlock(SESSION);
     check('无关话题下偏好区为空', !block.includes('你的长期偏好与要求'));

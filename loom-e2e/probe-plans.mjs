@@ -21,6 +21,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { createLoom } from './harness.mjs';
+import { writeAsUser } from './fixtures.mjs';
 
 const SESSION = 'probe-plan-session';
 const root = mkdtempSync(join(tmpdir(), 'loom-plans-'));
@@ -58,7 +59,7 @@ try {
   console.log('\n[1] 计划不靠检索也能进块');
   {
     const { loom, dbPath } = boot('basic');
-    for (const item of PLANS) await loom.call('memory_write', item, SESSION);
+    for (const item of PLANS) await writeAsUser(loom, item, SESSION);
     for (const item of PLAIN) await loom.call('memory_write', item, SESSION);
 
     // A turn that shares nothing with any plan above.
@@ -84,8 +85,8 @@ try {
   console.log('\n[2] 到期不删，改成标出来');
   {
     const { loom, dbPath } = boot('overdue');
-    await loom.call('memory_write', PLANS[0], SESSION);
-    await loom.call('memory_write', PLANS[1], SESSION);
+    await writeAsUser(loom, PLANS[0], SESSION);
+    await writeAsUser(loom, PLANS[1], SESSION);
 
     // Rewind one plan's deadline instead of waiting three days for it.
     const db = new DatabaseSync(dbPath);
@@ -110,7 +111,7 @@ try {
   console.log('\n[3] 同时被检索命中时不重复渲染');
   {
     const { loom } = boot('dedupe');
-    await loom.call('memory_write', PLANS[0], SESSION);
+    await writeAsUser(loom, PLANS[0], SESSION);
     // This turn hits the same bigrams as the plan itself.
     await loom.turn(SESSION, '简历改完了吗', '还没有吧', { gapMs: 60000 });
     const block = loom.memoryBlock(SESSION);
@@ -123,7 +124,7 @@ try {
   console.log('\n[4] maxPlans: 0 关掉整个通道');
   {
     const { loom } = boot('off', { retrieval: { maxPlans: 0 } });
-    for (const item of PLANS) await loom.call('memory_write', item, SESSION);
+    for (const item of PLANS) await writeAsUser(loom, item, SESSION);
     await loom.call('memory_write', PLAIN[0], SESSION);
     await loom.turn(SESSION, '今天外面风挺大的', '嗯', { gapMs: 60000 });
     const block = loom.memoryBlock(SESSION);
@@ -136,7 +137,7 @@ try {
   console.log('\n[5] 计划区有上限，且不撑破硬顶');
   {
     const { loom } = boot('cap', { retrieval: { maxPlans: 2, budgetTokens: 600, hardCapTokens: 900 } });
-    for (const item of PLANS) await loom.call('memory_write', item, SESSION);
+    for (const item of PLANS) await writeAsUser(loom, item, SESSION);
     for (const item of PLAIN) await loom.call('memory_write', item, SESSION);
     await loom.turn(SESSION, '随便聊聊', '嗯', { gapMs: 60000 });
     const block = loom.memoryBlock(SESSION);
@@ -151,8 +152,8 @@ try {
   console.log('\n[6] 提前做完的计划当场收掉，不留在计划区里');
   {
     const { loom } = boot('early');
-    await loom.call('memory_write', { text: '下周五去体检', kind: 'plan' }, SESSION);
-    await loom.call('memory_write', { text: '我打算戒烟', kind: 'plan' }, SESSION);
+    await writeAsUser(loom, { text: '下周五去体检', kind: 'plan' }, SESSION);
+    await writeAsUser(loom, { text: '我打算戒烟', kind: 'plan' }, SESSION);
     const block = loom.memoryBlock(SESSION);
     const dated = block.split('\n').find((row) => row.includes('体检')) ?? '';
     const open = block.split('\n').find((row) => row.includes('戒烟')) ?? '';
@@ -202,7 +203,7 @@ try {
   console.log('\n[7] 过期了、刚问过、还没到再问的时候，行上仍要有编号');
   {
     const { loom, dbPath } = boot('asked');
-    await loom.call('memory_write', { text: '下周五去体检', kind: 'plan' }, SESSION);
+    await writeAsUser(loom, { text: '下周五去体检', kind: 'plan' }, SESSION);
     const first = loom.memoryBlock(SESSION).split('\n').find((row) => row.includes('体检')) ?? '';
     const id = Number((first.match(/memory_resolve\(id=(\d+)/u) ?? [])[1]);
     loom.dispose();

@@ -18,6 +18,27 @@ interface Config$1 {
   capture: boolean;
   /** Prefix every tool name carries; set to `loom_` to run beside another memory plugin. */
   toolPrefix: string;
+  /**
+   * Benchmark / CI mode. Off by default; ordinary use is unaffected.
+   *
+   * `ingest` replays a corpus into a throwaway store (`path`, or a fresh temp
+   * directory when empty) and never touches the real database. `eval` scores an
+   * **existing** store: the file is byte-copied together with `-wal`/`-shm`
+   * before anything opens it, so the source is read once and never written;
+   * memory-changing tools refuse, and consolidation is off so the fixture
+   * cannot drift between questions. `auto` follows the deprecated `readOnly`
+   * flag, which keeps the `0.2.79-bench.1` spelling working.
+   */
+  testMode: {
+    /** Turn the phase on. `false` (the default) means ordinary read/write. */
+    enabled: boolean;
+    /** `auto` = follow `readOnly`; `ingest` = build a store; `eval` = score a copy of an existing one. */
+    mode: 'auto' | 'eval' | 'ingest';
+    /** Deprecated alias for `mode`; `mode` wins when both are given. */
+    readOnly: boolean;
+    /** `eval`: the store to copy (required, must exist). `ingest`: where the throwaway store goes; empty = a temp directory. */
+    path: string;
+  };
   /** Raw-turn storage policy. */
   l0: {
     /** Per-message cap in characters; `0` stores the message verbatim. */

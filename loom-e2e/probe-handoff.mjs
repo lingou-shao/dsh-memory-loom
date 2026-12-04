@@ -17,6 +17,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createLoom, MIN } from './harness.mjs';
+import { seedPreference, writeAsUser } from './fixtures.mjs';
 
 const root = mkdtempSync(join(tmpdir(), 'loom-handoff-'));
 const dbPath = join(root, 'loom.db');
@@ -38,8 +39,9 @@ try {
     text: '不要在我没同意的情况下改我写过的代码；不要把聊天内容发给任何第三方。',
     confirm: true,
   }, 's1');
-  await loom.call('memory_write', { text: '我不吃香菜，点外卖一定要备注', kind: 'instruction' }, 's1');
-  await loom.call('memory_write', { text: '下周要把 0.2.15 发出去，先推代码再打 tag', kind: 'plan' }, 's1');
+  // 偏好与计划都要「已经确认是用户说的」才会进导出的两个区（D1-F3）。
+  seedPreference(loom.settings.path, '我不吃香菜，点外卖一定要备注');
+  await writeAsUser(loom, { text: '下周要把 0.2.15 发出去，先推代码再打 tag', kind: 'plan' }, 's1');
   await loom.turn('s1', '今天先到这', '行，剩下的明天说。', { gapMs: 2 * MIN });
 
   const before = loom.memoryBlock('s1');

@@ -51,17 +51,44 @@ jobs:
       - name: 自检
         run: npm test
 
-      - name: 归档与压缩后端回归
-        # 这两套要真的 cordis / SessionStore / ToolRuntime，`npm test` 里的 selftest 只测索引层，
+      - name: 归档 / 压缩后端 / 测试模式回归
+        # 这三套要真的 cordis / SessionStore / ToolRuntime，`npm test` 里的 selftest 只测索引层，
         # 所以单列一步。archive-01 守 `fidelity=exact` 的语义边界（结构往返、什么算有损）；
-        # arc02 守 ARC-02 的准入与注册状态（含延后注册的待注册窗口与抢槽位失败）。
+        # arc02 守 ARC-02 的准入与注册状态（含延后注册的待注册窗口与抢槽位失败）；
+        # testmode 守两相隔离（ingest 只写隔离库、eval 复制后工作且源库逐字节不变）。
+        # testmode 必须在这里，不能只留本地跑：它守的是「跑分不会写进真实记忆」，
+        # 而这正是所有读数的前提——本地跑过不等于回归门槛。
         # 其余 test/*.mjs 是历史实验脚本，有各自的读数依赖，仍不进 CI。
+        #
+        # 和下面那步同一个理由：失败原因要**不登录也能看见**。这一档的失败有两种，
+        # 修法完全不同——断言掉了（有 FAIL 行）和进程崩了（只有堆栈或半行输出），
+        # 而日志本身要管理员权限。所以把第一处 FAIL / 第一处异常 / 最后几行，
+        # 连同平台与 node 版本写进注解；只报「某一步失败」等于没报。
         run: |
-          node test/archive-01.mjs
-          node test/arc02.mjs
+          echo "host: $(uname -sm) / node $(node -v)"
+          fail=0
+          for f in test/archive-01.mjs test/arc02.mjs test/testmode.mjs; do
+            log="$(mktemp)"
+            printf '\n── %s\n' "$f"
+            if node "$f" > "$log" 2>&1; then
+              tail -n 1 "$log"
+            else
+              fail=1
+              cat "$log"
+              # 先找断言，再找异常，最后退到尾部——顺序不能反：崩掉时尾部往往是噪音
+              detail="$(grep -a -m1 -E '^[[:space:]]*FAIL' "$log" | sed 's/^[[:space:]]*//' | cut -c1-600 || true)"
+              [ -n "$detail" ] || detail="$(grep -a -m1 -E '(^|[^a-zA-Z])(Error|Exception):|^[[:space:]]+at ' "$log" | sed 's/^[[:space:]]*//' | cut -c1-600 || true)"
+              [ -n "$detail" ] || detail="$(grep -a -v '^[[:space:]]*$' "$log" | tail -n 3 | sed 's/^[[:space:]]*//' | tr '\n' '|' | cut -c1-600 || true)"
+              detail="$(printf '%s' "$detail" | tr '\n' '|' | sed 's/%/%25/g; s/|[|]*$//')"
+              echo "::error file=$f,title=回归失败：$(basename "$f")::$detail"
+            fi
+            rm -f "$log"
+          done
+          exit "$fail"
 
       - name: 端到端探针
-        # 68 个脚本（62 探针 + 6 场景），每个独立建库、跑完自己删；harness.mjs 是脚手架不是用例。
+        # 76 个脚本（70 探针 + 6 场景），每个独立建库、跑完自己删；harness.mjs 与
+        # fixtures.mjs 是脚手架不是用例。
         # 不 fail-fast：一次把坏的全看完，比修一个跑一次快。
         #
         # 失败的探针名要**不登录也能看见**：`::error` 会写成注解，而注解是公开可读的
@@ -71,7 +98,7 @@ jobs:
         run: |
           fail=0
           for f in loom-e2e/*.mjs; do
-            case "$f" in */harness.mjs) continue;; esac
+            case "$f" in */harness.mjs|*/fixtures.mjs) continue;; esac
             log="$(mktemp)"
             printf '\n── %s\n' "$f"
             if node "$f" > "$log" 2>&1; then
@@ -79,8 +106,11 @@ jobs:
             else
               fail=1
               cat "$log"
-              detail="$(grep -a -m3 -F 'FAIL' "$log" | sed 's/^[[:space:]]*//' | tr '\n' '|' | sed 's/%/%25/g; s/|[|]*$//' | cut -c1-800)"
-              [ -n "$detail" ] || detail="$(tail -n 3 "$log" | sed 's/^[[:space:]]*//' | tr '\n' '|' | sed 's/%/%25/g; s/|[|]*$//' | cut -c1-800)"
+              # `|| true` 不是装饰：runner 用 `bash -eo pipefail`，grep 没匹配到就让整条
+              # 管道返回 1，赋值失败在 -e 下直接终止脚本——注解还没打印就退出了，
+              # 于是「探针崩了、没有 FAIL 行」这种情况依旧只有一句 exit code 1。
+              detail="$(grep -a -m3 -F 'FAIL' "$log" | sed 's/^[[:space:]]*//' | tr '\n' '|' | sed 's/%/%25/g; s/|[|]*$//' | cut -c1-800 || true)"
+              [ -n "$detail" ] || detail="$(tail -n 3 "$log" | sed 's/^[[:space:]]*//' | tr '\n' '|' | sed 's/%/%25/g; s/|[|]*$//' | cut -c1-800 || true)"
               echo "::error file=$f,title=探针失败：$(basename "$f")::$detail"
             fi
             rm -f "$log"

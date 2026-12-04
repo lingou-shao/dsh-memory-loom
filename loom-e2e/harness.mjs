@@ -15,6 +15,36 @@
 import { apply, Config } from '../lib/index.js';
 
 export const DAY = 86400000;
+
+/**
+ * 工具注册表的完整名字表（加前缀之前的形态）。
+ *
+ * 写死在这里是刻意的。工具少注册一个不会抛错、不会写日志，只会让模型少一条
+ * 路；反过来，多注册一个也可能是重复注册。两种都只有在「跟一张完整的名字表
+ * 比对」时才看得见，数个数是不够的——16 变成 17 时，光把 16 改成 17 的断言
+ * 什么也没验证。
+ *
+ * 新增工具就改这里，并在用到它的探针里确认新工具真的能用。
+ */
+export const TOOL_NAMES = [
+  'memory_search',
+  'memory_write',
+  'memory_forget',
+  'memory_settle',
+  'memory_resolve',
+  'memory_profile',
+  'memory_persona',
+  'memory_identity',
+  'memory_expand',
+  'memory_pack',
+  'memory_index',
+  'memory_doctor',
+  'memory_attribution',
+  'memory_demo',
+  'memory_import',
+  'memory_handoff',
+  'memory_episodes',
+];
 export const MIN = 60000;
 
 function createShared(shared) {
@@ -63,6 +93,12 @@ export function mockLlm(reply) {
  *
  * @param options.settleRounds - 每轮之后等几个 15 ms 的 macrotask，默认 4（=60 ms）。
  *
+ * @param options.services - 预置的服务槽位（如 `{ compaction: someImpl }`）。
+ *   只有传了它或 `provideFails`，假宿主才有 `provide`；默认没有，走的就是
+ *   `unsupported-host` 那条分支。
+ * @param options.provideFails - `provide` 调用抛这个错误（字符串或 true），
+ *   用来复现「接口在、注册失败」。
+ *
  *   探针一轮几十毫秒就行，重放一万两千轮时这 60 ms 就是 **12 分钟**的纯睡眠：
  *   2026-11-12 自然榜跑 43 分钟，其中 77% 在 `setTimeout`。规则路径上的整合是
  *   同步的（`agent/turn-stopping` 里跑完才返回），跨轮只靠微任务，所以重放
@@ -75,8 +111,24 @@ export function mockLlm(reply) {
  *   一轮的区间立刻横跨整段历史。2026-11-12 自然榜取面 9672 token 中位、
  *   单个指针吐出 10 万字，病根就在这里（见 `bench-22/probe-rewind-turns.mjs`）。
  */
-export function createLoom({ dbPath, config = {}, llm, presetTools = [], startTurns = {}, settleRounds = 4 }) {
+export function createLoom({ dbPath, config = {}, llm, presetTools = [], startTurns = {}, settleRounds = 4, services: presetServices, provideFails }) {
   const shared = { sections: new Map(), contexts: new Map(), handlers: new Map(), tools: new Map(), disposers: [] };
+  /*
+   * Service slot. The real cordis context has `provide`/`get`; this fake only
+   * grows them when a probe asks for them.
+   *
+   * That is deliberate, not laziness: `arc02Register` decides between
+   * 「宿主没有这套接口」(info) and 「打算注册却没成」(bad) by `typeof
+   * ctx.provide`. Handing every probe a working `provide` would silently turn
+   * every one of them into the "registered" path and the unsupported-host
+   * branch would never be exercised again. So:
+   *
+   *   services: {...}      → provide/get exist, slot pre-occupied
+   *   provideFails: '...'  → provide exists but throws (register-failed)
+   *   neither              → same fake host as before (unsupported-host)
+   */
+  const services = new Map(Object.entries(presetServices ?? {}));
+  const hasSlot = presetServices !== undefined || provideFails !== undefined;
   const systemPrompt = createShared(shared);
   /*
    * Names another plugin already took. The real registry refuses a duplicate,
@@ -114,10 +166,24 @@ export function createLoom({ dbPath, config = {}, llm, presetTools = [], startTu
     // the rule-only mode and the "host has no `agents` registry" fallback.
     get(name, strict = true) {
       if (name === 'llm' && llm !== undefined) return llm;
+      if (services.has(name)) return services.get(name);
       if (strict) throw new Error(`service "${name}" is not available`);
       return undefined;
     },
   };
+
+  if (hasSlot) {
+    ctx.provide = (name, impl) => {
+      if (provideFails !== undefined) {
+        throw new Error(typeof provideFails === 'string' ? provideFails : 'provide refused by fake host');
+      }
+      services.set(name, impl);
+      // 和真实 registry 一样：注销只摘掉「还是自己那一个」的槽位。
+      return () => {
+        if (services.get(name) === impl) services.delete(name);
+      };
+    };
+  }
 
   const settings = Config({ path: dbPath, ...config });
   apply(ctx, settings);
@@ -191,6 +257,8 @@ export function createLoom({ dbPath, config = {}, llm, presetTools = [], startTu
   return {
     shared,
     settings,
+    /** The fake service slot, so a probe can occupy / evict it mid-run. */
+    services,
     turn: turn_,
     /** The rendered memory block the model would see on this session's next step. */
     memoryBlock(sessionId) {
