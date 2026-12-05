@@ -2,6 +2,10 @@
 # 拼出来的产物多一层 \r，--check 报一堆看不出原因的差异。
 parts/**/*.jsfrag  text eol=lf
 
+# 权威源同样钉成 LF：core.autocrlf=true 的机器上，默认会在检出时把 src 改成 CRLF，
+# 剥离器按字符跨度删类型，行尾多一个 \r 就会与片段的 LF 契约对不上。
+src/**/*.ts        text eol=lf
+
 # 产物用 CRLF 是拼装契约的一部分（见 parts/manifest.json 的 eol 字段）。
 # 固定成 crlf 而不是 text=auto：Linux CI 上必须拿到 CRLF，否则 --check 会拿
 # LF 去比 CRLF，报一个「本机绿、CI 红」的假问题。
