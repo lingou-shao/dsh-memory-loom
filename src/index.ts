@@ -291,7 +291,7 @@ function apply(ctx, config) {
 			} catch {}
 		});
 	};
-	ctx.on("agent/created", ({ agent }) => {
+	ctx.on("agent/created", ({ agent }): undefined => {
 		attachAgent(agent);
 	});
 	/**

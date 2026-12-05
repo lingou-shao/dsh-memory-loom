@@ -1,3 +1,14 @@
+/** `trace()` 的写侧契约：七键必传。可空值写 `| null` 而不是可选键——驱动拒绑 `undefined`，
+ *  而本调用在 prompt guard 内，缺列不会报错，只会静默渲染空记忆块。 */
+interface TraceEntry {
+	at: number;
+	sessionId: string;
+	operation: string;
+	channel: string | null;
+	detail: Record<string, unknown>;
+	durationMs: number | null;
+	error: string | null;
+}
 function asString$1(value, fallback = "") {
 	return typeof value === "string" ? value : fallback;
 }
@@ -2212,7 +2223,7 @@ var MemoryStore = class {
     `).run(identityId, day, calls, inputTokens, outputTokens);
 	}
 	/** Append a redacted trace: ids, scores and channels only, never memory text (Q51). */
-	trace(entry) {
+	trace(entry: TraceEntry): void {
 		this.db.prepare("INSERT INTO traces (at, session_id, operation, channel, detail, duration_ms, error) VALUES (?, ?, ?, ?, ?, ?, ?)").run(entry.at, entry.sessionId, entry.operation, entry.channel, JSON.stringify(entry.detail), entry.durationMs, entry.error);
 	}
 	/** Delete traces older than the retention window (Q51: 14 days). */
