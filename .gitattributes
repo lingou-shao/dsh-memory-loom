@@ -21,3 +21,16 @@ lib/index.js       linguist-generated=true
 parts/**/*.jsfrag  linguist-generated=true
 parts/_header.jsfrag linguist-generated=false
 parts/_footer.jsfrag linguist-generated=false
+
+# 发布文件的行尾钉成 LF。这五个都在 package.json 的 files 里，仓库中存储的 blob
+# 本来就是 LF，但此前没有属性规则，于是 core.autocrlf=true 的机器上新检出会把它们
+# 转成 CRLF——同一份提交，从新检出打出的包与从既有工作区打出的包字节不同
+# （实测差 955 字节：LICENSE +21、cordis.patch.yml +20、lib/index.d.ts +326、
+#  test/selftest.mjs +282、test/testmode.mjs +306）。发布字节不该取决于打包机器。
+# 钉 LF 而不是 crlf：与 blob 现状一致，既有工作区一个字节都不用动。
+# 只钉这五个，不做全局 text=auto——那会波及仓库里所有文件，超出本次范围。
+LICENSE            text eol=lf
+cordis.patch.yml   text eol=lf
+lib/index.d.ts     text eol=lf
+test/selftest.mjs  text eol=lf
+test/testmode.mjs  text eol=lf
