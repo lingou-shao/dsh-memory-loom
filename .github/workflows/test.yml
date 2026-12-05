@@ -1,7 +1,8 @@
 name: test
 
 # 这个插件的回归故障长什么样：不是崩溃，是「文档写着有、代码在跑、产物是空的，而且不报错」。
-# lib/index.js 没有构建步骤，改完就是生效版本，所以每次改都得跑一遍。
+# 权威源是 src/*.ts，parts/*.jsfrag 与 lib/index.js 都是生成物（见 parts/README.md）。
+# 生成物改完就是生效版本，所以每次改都得跑一遍：既验源与生成物一致，也验行为没变。
 # 手跑会漏 —— 一天四个版本的时候一定会漏，这就是这个 workflow 唯一存在的理由。
 on:
   push:
@@ -28,12 +29,14 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node }}
-          # 仓库里没有 lockfile，setup-node 的 npm 缓存会因找不到 lock 直接失败，所以不启用
+          # 仓库自 C1 起有 package-lock.json，npm 缓存已具备启用条件；这里仍不启用，
+          # 因为开缓存是独立决定，不属源码治理范围，本轮不改 CI 的这一步行为。
 
       - name: 产物与片段一致
-        # lib/index.js 由 parts/ 拼接而成（见 parts/manifest.json）。直接改产物能跑通
-        # 所有测试，但下次拼装会被静默覆盖——这类改动只有在这里才会现形。
+        # lib/index.js 由 parts/ 拼接而成，parts/ 又由 src/*.ts 剥离而来（见 parts/README.md）。
+        # 直接改产物能跑通所有测试，但下次拼装会被静默覆盖——这类改动只有在这里才会现形。
         # 放在装依赖之前：只需要 node，先失败省一分钟，也避免「测试全绿所以没问题」的错觉。
+        # 它只守「片段→产物」这一段；「源→片段」那一段要 typescript，在装依赖之后由三闸守。
         run: node .github/scripts/assemble-bundle.mjs --check
 
       - name: 安装依赖
@@ -41,8 +44,24 @@ jobs:
         # 干净机器上这一句是唯一需要联网的步骤，约 20 秒
         run: npm install --no-audit --no-fund
 
+      - name: 剥离器自测
+        # 先验工具本身，再验它产出的东西。30 例里有 5 例是**必须拒绝**的负例：
+        # 参数属性、enum、const enum、namespace、内联 type 说明符。这些语法剥掉会
+        # 改变运行行为（constructor(private z) 剥成 constructor(z) 会丢掉 this.z = z），
+        # 所以剥离器遇到它们要抛错，而不是静默剥掉。负例不红，说明护栏失效了。
+        run: npm run strip:test
+
+      - name: 源码与片段一致（三闸）
+        # 闸 1：每个 src/*.ts 剥离后必须与已提交的 .jsfrag 逐字节相同——这一闸是
+        #       「片段不可手改」的执行者，手改片段必然在这里红，并指名文件与行号。
+        # 闸 2：复用同一个拼装器，退出码必须为 0。
+        # 闸 3：沙箱产物必须与已提交的 lib/index.js 逐字节相同。
+        # 全程只写 build/（已 gitignore），不碰 parts/ 与 lib/。
+        run: npm run build:check
+
       - name: 语法检查
-        # 没有 tsc 兜底，一万多行单文件的笔误只能靠这一句
+        # 产物是两万行单文件，这一句守它的语法。src 侧另有 npm run typecheck
+        # （口径 strict:false / noImplicitAny:false），本轮未接进 CI，属第二档再议。
         run: node --check lib/index.js
 
       - name: 文档与版本一致

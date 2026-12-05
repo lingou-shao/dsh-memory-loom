@@ -11,5 +11,13 @@ src/**/*.ts        text eol=lf
 # LF 去比 CRLF，报一个「本机绿、CI 红」的假问题。
 lib/index.js       text eol=crlf
 
-# 产物：GitHub 上折叠 diff，review 请对片段（parts/）提意见
+# 产物：GitHub 上折叠 diff，review 请对权威源（src/*.ts）提意见
 lib/index.js       linguist-generated=true
+
+# 生成中间层同样折叠：27 个片段由 src/*.ts 剥离而来，逐行 review 它们等于
+# review 一份机器抄本。但 header / footer 是人手写的 import / export 清单，
+# manifest.json 是人手写的顺序与契约——这三个必须保留可见 diff，否则
+# 「调换片段顺序」这种会改变行为的改动就在 review 里隐身了。
+parts/**/*.jsfrag  linguist-generated=true
+parts/_header.jsfrag linguist-generated=false
+parts/_footer.jsfrag linguist-generated=false

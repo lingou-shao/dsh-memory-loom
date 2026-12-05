@@ -1,6 +1,6 @@
 {
 	"format": "jsfrag-v1",
-	"note": "lib/index.js 由这些片段按顺序拼接而成。片段是共享顶层作用域的代码片段，不是 ESM 模块：没有 import/export，顺序不可调换。改代码请改片段，再跑 node .github/scripts/assemble-bundle.mjs。",
+	"note": "唯一权威源是 src/*.ts。本目录的 *.jsfrag 是生成中间层，lib/index.js 是最终产物，两者都不要手改——手改片段会被 build.mjs --check（CI）拒绝并指名文件行号，手改产物会在下次拼装时被静默覆盖。改代码请改 src/*.ts，再跑 npm run build 重新生成片段与产物；只校验不写用 npm run build:check。片段是共享顶层作用域的代码片段，不是 ESM 模块：没有 import/export，顺序由本文件决定且不可调换。片段以 LF 存储、末尾恰好一个换行；产物以 CRLF 拼接、末尾无换行；//#region 标记由拼装器按 parts[].src 注入，片段里不写。详见 parts/README.md。",
 	"eol": "crlf",
 	"trailingNewline": false,
 	"header": "parts/_header.jsfrag",
