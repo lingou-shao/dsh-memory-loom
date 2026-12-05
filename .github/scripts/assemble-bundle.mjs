@@ -7,6 +7,11 @@
  * 文件」，不是拆模块——片段之间共享同一个顶层作用域，没有 import/export，
  * 顺序由 manifest 决定，调换顺序会改变行为。
  *
+ * 唯一权威源是 src/*.ts：parts/*.jsfrag 是生成中间层，lib/index.js 是生成产物，
+ * 两者都不要手改（见 parts/README.md）。改代码请改对应的 TS 文件，再跑
+ * `npm run build` 重新生成片段与产物；只校验不写用 `npm run build:check`。
+ * 本脚本只守「片段 → 产物」这一段；「源 → 片段」那一段由 build.mjs --check 守。
+ *
  * 用法：
  *   node .github/scripts/assemble-bundle.mjs          # 写回 lib/index.js
  *   node .github/scripts/assemble-bundle.mjs --check   # 只校验，不写（CI 用）
@@ -114,5 +119,6 @@ if (first < 0) {
 	}
 	console.error(`  产物 ${actualLines.length} 行 / 拼装 ${lines.length} 行`);
 }
-console.error('  修法二选一：改片段后重跑本脚本；或确认产物才是对的，再把它切回片段。');
+console.error('  修法：改对应的 src/*.ts（唯一权威源），再跑 npm run build 重新生成片段与产物。');
+console.error('  不要手改 parts/*.jsfrag——build.mjs --check 会拒绝并指名文件行号；也不要手改 lib/index.js——下次拼装即被覆盖。');
 process.exit(1);
