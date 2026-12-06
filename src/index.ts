@@ -1,3 +1,11 @@
+import type { Context } from "@deepseek-ai/cordis";
+import type { SessionEvent, SessionSeq } from "@deepseek-ai/dsh-session";
+/** 四个压缩事件键（compaction/…）在运行时事件目录里存在，但声明它们的包不是本仓库依赖，
+ *  `SessionEventMap` 里没有它们。所以加宽本地事件来源，而不是增补外部 interface：
+ *  `declare module` 属 ModuleDeclaration，剥离器拒绝（不可擦除），走那条路要改构建协议。
+ *  seq / ignorable 沿用宿主声明的 SessionSeq 与 `true`，不宽化成 number / boolean。 */
+type CompactionKind = "compaction/start" | "compaction/end" | "compaction/prune" | "compaction/summary";
+type LoomSessionEvent = SessionEvent | { type: CompactionKind; seq: SessionSeq; time: number; data: unknown; ignorable?: true };
 /** Plugin display name, as shown in loader diagnostics. */
 const name = "memory-loom";
 /** Services this plugin needs before `apply` runs. */
@@ -15,7 +23,7 @@ function textOf(content) {
 * @param ctx - plugin context.
 * @param config - validated plugin config.
 */
-function apply(ctx, config) {
+function apply(ctx: Context, config) {
 	validateConfig(config);
 	const logger = ctx.logger("memory-loom");
 	/*
@@ -324,7 +332,7 @@ function apply(ctx, config) {
 		promptHealth.delete(sessionId);
 		intakeAsks.delete(sessionId);
 	});
-	ctx.on("session/event", (session, event) => {
+	ctx.on("session/event", (session, event: LoomSessionEvent) => {
 		const sessionId = String(session.id);
 		const kind = event.type;
 		try {
