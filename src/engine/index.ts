@@ -9,6 +9,16 @@
 * the older ones *reachable*, not win the ranking.
 */
 const PREFERENCE_HIT_WEIGHT = 0.6;
+/** recordMessage 的输入：L0Append 去掉引擎自己补齐的四个字段——identityId 由
+ *  ensureSession 解析，timezone/purgeAt 由角色与时区推断，createdAt 缺省取当前时钟。 */
+interface MessageInput {
+	sessionId: string;
+	turn: number;
+	role: L0Role;
+	text: string;
+	createdAt?: number;
+	timezone?: string | null;
+}
 /** The memory engine. */
 var MemoryEngine = class MemoryEngine {
 	config;
@@ -103,7 +113,7 @@ var MemoryEngine = class MemoryEngine {
 	* @param sessionId - harness session id.
 	* @param options - client time zone and, when the deployment maps one, an identity.
 	*/
-	ensureSession(sessionId, options: { timezone?: string; identityId?: string } = {}) {
+	ensureSession(sessionId: string, options: { timezone?: string; identityId?: string } = {}): IdentityRow {
 		if (options.timezone !== void 0) this.#timezones.set(sessionId, options.timezone);
 		const existing = this.store.getSession(sessionId);
 		if (existing !== void 0) {
@@ -122,7 +132,7 @@ var MemoryEngine = class MemoryEngine {
 		return (session === void 0 ? void 0 : this.store.getIdentity(session.identityId)) ?? this.store.getIdentity(MASTER_ID);
 	}
 	/** Record the model route used by the session, for consolidation calls. */
-	noteRoute(sessionId, provider, model) {
+	noteRoute(sessionId: string, provider: string | null, model: string | null): void {
 		this.store.noteRoute(sessionId, provider, model);
 	}
 	/** The zone this session's client reported. */
@@ -163,7 +173,7 @@ var MemoryEngine = class MemoryEngine {
 		return linkArchive(this.store, sessionId, seq, l0Id);
 	}
 	/** Read-only archive report; no event text is ever included. */
-	archiveVerify(options = {}) {
+	archiveVerify(options: { sessionId?: string; digestCap?: number; linkCap?: number } = {}) {
 		return archiveVerify(this.store, options);
 	}
 	/**
@@ -171,7 +181,7 @@ var MemoryEngine = class MemoryEngine {
 	* @param sessionId - session.
 	* @returns events in seq order.
 	*/
-	exportSession(sessionId) {
+	exportSession(sessionId: string) {
 		return exportSession(this.store, sessionId);
 	}
 	/**
@@ -179,7 +189,7 @@ var MemoryEngine = class MemoryEngine {
 	* @param input - which session and turn, the role, and the text.
 	* @returns the L0 row id.
 	*/
-	recordMessage(input) {
+	recordMessage(input: MessageInput): number {
 		const now = input.createdAt ?? this.now();
 		const identity = this.ensureSession(input.sessionId, { timezone: input.timezone ?? void 0 });
 		const clean = storeText(redactSecrets(input.text), this.config.l0?.maxCharsPerMessage ?? 0);
@@ -201,7 +211,7 @@ var MemoryEngine = class MemoryEngine {
 		return id;
 	}
 	/** Close the turn: count it and report whether consolidation is now due. */
-	completeTurn(sessionId) {
+	completeTurn(sessionId: string): boolean {
 		const now = this.now();
 		this.store.touchSession(sessionId, now, 0, true);
 		const session = this.store.getSession(sessionId);
@@ -209,7 +219,7 @@ var MemoryEngine = class MemoryEngine {
 		return this.store.pendingL0(sessionId, 1).length > 0 && session.tokenCount >= this.config.consolidation.triggerTokens;
 	}
 	/** Flush the write-ahead log before compaction or shutdown (Q50). */
-	emergencyFlush() {
+	emergencyFlush(): void {
 		checkpoint(this.store.db);
 	}
 	/**
@@ -218,7 +228,7 @@ var MemoryEngine = class MemoryEngine {
 	* @param query - the current user turn; falls back to the most recent user turn.
 	* @param cacheKey - a key that changes when the turn changes, to avoid re-running within a step.
 	*/
-	recallFor(sessionId, query?: string, cacheKey?: string) {
+	recallFor(sessionId: string, query?: string, cacheKey?: string) {
 		const identity = this.ensureSession(sessionId);
 		const effectiveQuery = query ?? this.lastUserText(identity.id);
 		const key = `${cacheKey ?? ""}:${effectiveQuery}`;
@@ -280,15 +290,15 @@ var MemoryEngine = class MemoryEngine {
 		return rendered;
 	}
 	/** Render the persona card (base zones plus the identity's overlay). */
-	personaFor(identityId) {
+	personaFor(identityId: string) {
 		return renderPersona(this.store.personaZones(), this.store.personaOverlays(identityId), this.config);
 	}
 	/** Buffer one access; maintenance turns it into stability growth (Q12). */
-	noteAccess(ids) {
+	noteAccess(ids: number[]): void {
 		for (const id of ids) this.#access.set(id, (this.#access.get(id) ?? 0) + 1);
 	}
 	/** The most recent user text of an identity, used when no query was supplied. */
-	lastUserText(identityId) {
+	lastUserText(identityId: string): string {
 		return this.store.recentL0(identityId, 12).find((candidate) => candidate.role === "user")?.text ?? "";
 	}
 	/**
@@ -408,7 +418,7 @@ var MemoryEngine = class MemoryEngine {
 		};
 	}
 	/** Sessions whose unconsolidated work is due. */
-	dueSessions() {
+	dueSessions(): SessionRow[] {
 		return this.store.sessionsDue(this.now(), this.config.consolidation.triggerTokens, this.config.consolidation.idleMinutes);
 	}
 	/**
@@ -422,7 +432,7 @@ var MemoryEngine = class MemoryEngine {
 	* @param identityId - whose budget.
 	* @param sessionId - the session the spend would be charged to.
 	*/
-	dailyCalls(identityId, sessionId?: string) {
+	dailyCalls(identityId: string, sessionId?: string): number {
 		const timezone = sessionId === void 0 ? this.store.listSessions().find((item) => item.identityId === identityId)?.timezone ?? null : this.timezoneOf(sessionId);
 		return this.store.dailyCalls(identityId, dayKey(this.now(), timezone));
 	}
@@ -1773,7 +1783,7 @@ var MemoryEngine = class MemoryEngine {
 		});
 	}
 	/** Erase a visitor's raw turns while keeping their facts flagged and dimmed. */
-	degradeVisitor(identity) {
+	degradeVisitor(identity: IdentityRow) {
 		return markVisitorFacts(this.store, identity.id, this.now());
 	}
 	/** Export one identity's memory as a plain object; the master may export all. */
@@ -1793,7 +1803,7 @@ var MemoryEngine = class MemoryEngine {
 		};
 	}
 	/** Aggregate counters for the profile and status tools. */
-	stats(identityId) {
+	stats(identityId: string) {
 		const identity = this.store.getIdentity(identityId);
 		return {
 			facts: this.store.countFacts(identityId),
@@ -1804,7 +1814,7 @@ var MemoryEngine = class MemoryEngine {
 		};
 	}
 	/** Whether the model bridge is configured at all. */
-	get hasModel() {
+	get hasModel(): boolean {
 		return this.#llm !== void 0;
 	}
 };
