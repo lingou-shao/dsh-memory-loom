@@ -1,3 +1,25 @@
+/** arc02 的压缩后端状态。权威来源是 arc02StateOf 的记录初值与 arc02Describe 的
+ *  四个出口；state 四值由 ARC02_* 常量承载。认不出第三方实现报 other，不猜成
+ *  official-basic（把第三方说成官方和把 none 说成 basic 是同一种谎）。 */
+type Arc02State = "official-basic" | "loom-arc02" | "none" | "other";
+interface Arc02ProbeResult {
+	state: Arc02State;
+	occupant: string;
+}
+/** 每个插件上下文一条的记录。reason 是叙述字符串（含模板分支），刻意不闭合；
+ *  backend / dispose / probe 是宿主对象的三个可空槽位。 */
+interface Arc02Record {
+	state: Arc02State;
+	occupant: string;
+	reason: string;
+	since: number;
+	backend: unknown;
+	dispose: (() => void) | null;
+	lastRefusal: string;
+	/** 是否真的去抢过槽位；`probe` 是注册时绑的实时查询。 */
+	attempted: boolean;
+	probe: (() => Arc02ProbeResult) | null;
+}
 /**
 * ARC-02：受限接管 `ctx.compaction`。
 *
@@ -79,7 +101,7 @@ function arc02IsCheckpointSource(source) {
 */
 const ARC02_STATES = /* @__PURE__ */ new WeakMap();
 /** The record for one context, created on first use. */
-function arc02StateOf(ctx) {
+function arc02StateOf(ctx: unknown): Arc02Record {
 	let record = typeof ctx === "object" && ctx !== null ? ARC02_STATES.get(ctx) : void 0;
 	if (record === void 0) {
 		record = {
@@ -103,7 +125,7 @@ function arc02StateOf(ctx) {
 * @param ctx - plugin context.
 * @returns the state name and the occupant's class name.
 */
-function arc02Describe(ctx, record) {
+function arc02Describe(ctx, record: Arc02Record): Arc02ProbeResult {
 	let current;
 	try {
 		current = typeof ctx?.get === "function" ? ctx.get("compaction", false) : void 0;
@@ -133,7 +155,7 @@ function arc02Describe(ctx, record) {
 	};
 }
 /** Record one state transition; `since` only moves when the state does. */
-function arc02SetState(record, state, occupant, reason) {
+function arc02SetState(record: Arc02Record, state: Arc02State, occupant: string, reason: string): void {
 	if (record.state !== state) record.since = Date.now();
 	record.state = state;
 	record.occupant = occupant;
@@ -746,7 +768,7 @@ function arc02ReasonText(reason) {
 * @param record - per-context record.
 * @returns the live state, or null when no registration was ever attempted.
 */
-function arc02Live(record) {
+function arc02Live(record: Arc02Record): Arc02ProbeResult | null {
 	if (record.attempted !== true || typeof record.probe !== "function") return null;
 	try {
 		return record.probe();
@@ -755,7 +777,7 @@ function arc02Live(record) {
 	}
 }
 /** The doctor's line about the backend and the refs. */
-function arc02Report(store, config, record) {
+function arc02Report(store, config, record: Arc02Record) {
 	const live = arc02Live(record);
 	const state = live === null ? record.state : live.state;
 	const occupant = live === null ? record.occupant : live.occupant;
