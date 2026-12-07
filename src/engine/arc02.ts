@@ -613,7 +613,7 @@ function arc02Unload(session, store, config, plan, now, turn) {
 * @param ref - `A<id>`.
 * @returns body shaped like `HookIndex.body`.
 */
-function arc02Body(store, identityId, ref) {
+function arc02Body(store, identityId: string, ref: unknown): BodyEnvelope {
 	if (typeof store?.db?.prepare !== "function") return {
 		ok: false,
 		reason: `无法识别的编号：${ref}`

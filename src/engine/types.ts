@@ -1,3 +1,24 @@
+/** 一次模型调用的最小契约：consolidate 的调用点只消费 text；host 桥的实现还返回
+ *  provider/model 用于记账，多出的键对消费方不可见。signal 可选——host 桥对
+ *  `request.signal === void 0` 有专门分支。 */
+interface LlmRequest {
+	system: string;
+	prompt: string;
+	provider?: string;
+	model?: string;
+	maxTokens: number;
+	signal?: AbortSignal;
+}
+interface LlmReply {
+	text: string;
+}
+type LlmFn = (request: LlmRequest) => Promise<LlmReply>;
+/** `HookIndex.body` 与 arc02 的 `arc02Body` 共用的取回信封（跨模块单一来源，#047）：
+ *  前者产 tail/doc/event/turn/preference/fact 六种 kind，后者产 archive；
+ *  summary 只在 event 分支出现。 */
+type BodyEnvelope =
+	| { ok: false; reason: string }
+	| { ok: true; label: string; kind: "tail" | "doc" | "event" | "turn" | "preference" | "fact" | "archive"; text: string; chars: number; at: number | null; summary?: string };
 /** 截止时间是一个区间，precision 表示两端的可信度。kind 与 precision 的权威来源是各构造点：
  *  time.ts 的 resolveDue 产出 absolute/relative × day/week/month/fuzzy；render.ts 的节日、
  *  农历、节气路径（quotesOnDay 专用）产出 kind:"festival" 与 precision:"window"。

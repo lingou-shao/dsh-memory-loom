@@ -128,7 +128,7 @@ interface FactInput {
 	ttl: string;
 	expiresAt: number | null;
 	fromVisitor: boolean;
-	isolated: boolean;
+	isolated?: boolean;
 	tags?: string[];
 	subdomain?: string | null;
 	dueFrom?: number | null;

@@ -5,7 +5,7 @@ var LlmUnavailableError = class extends Error {
 		this.name = "LlmUnavailableError";
 	}
 };
-function preferenceOf(config) {
+function preferenceOf(config): { provider: string | null; model: string | null } {
 	return {
 		provider: config.consolidation.provider.length > 0 ? config.consolidation.provider : null,
 		model: config.consolidation.model.length > 0 ? config.consolidation.model : null
@@ -17,7 +17,11 @@ function preferenceOf(config) {
 * @param config - plugin config, for the configured fallback route.
 * @returns a bridge whose `complete` never resolves without text.
 */
-function createLlmBridge(ctx, config) {
+function createLlmBridge(ctx, config): {
+	complete: LlmFn;
+	available: () => boolean;
+	resolve: (preference?: { provider?: string; model?: string }) => Promise<{ provider: string; model: string } | undefined>;
+} {
 	const configured = preferenceOf(config);
 	let discovered;
 	let discovering;

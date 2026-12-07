@@ -12,18 +12,18 @@ const PREFERENCE_HIT_WEIGHT = 0.6;
 /** The memory engine. */
 var MemoryEngine = class MemoryEngine {
 	config;
-	store;
-	#now;
-	#llm;
-	#diaryRoot;
-	#timezone;
-	#diaryStamps = /* @__PURE__ */ new Map();
-	#diaryError = null;
-	#access = /* @__PURE__ */ new Map();
+	store: InstanceType<typeof MemoryStore>;
+	#now: () => number;
+	#llm: LlmFn | undefined;
+	#diaryRoot: string | null;
+	#timezone: string | null;
+	#diaryStamps: Map<string, string> = /* @__PURE__ */ new Map();
+	#diaryError: string | null = null;
+	#access: Map<number, number> = /* @__PURE__ */ new Map();
 	#recallCache = /* @__PURE__ */ new Map();
 
-	#inFlight = /* @__PURE__ */ new Set();
-	#timezones = /* @__PURE__ */ new Map();
+	#inFlight: Set<string> = /* @__PURE__ */ new Set();
+	#timezones: Map<string, string> = /* @__PURE__ */ new Map();
 	#closed = false;
 	constructor(options) {
 		this.config = options.config;
@@ -47,11 +47,11 @@ var MemoryEngine = class MemoryEngine {
 		return new MemoryEngine(options);
 	}
 	/** Current clock value. */
-	now() {
+	now(): number {
 		return this.#now();
 	}
 	/** Close the connection; idempotent. */
-	close() {
+	close(): void {
 		if (this.#closed) return;
 		this.#closed = true;
 		try {
@@ -61,7 +61,7 @@ var MemoryEngine = class MemoryEngine {
 		this.store.close();
 	}
 	/** Where the read-only diary mirror goes, and the last write failure. */
-	get diaryMirror() {
+	get diaryMirror(): { root: string | null; error: string | null } {
 		return {
 			root: this.#diaryRoot,
 			error: this.#diaryError
@@ -75,7 +75,7 @@ var MemoryEngine = class MemoryEngine {
 	* @param limit - how many of the most recent day files to consider.
 	* @returns the files actually written, newest day first.
 	*/
-	syncDiary(limit = 2) {
+	syncDiary(limit: number = 2): string[] {
 		if (this.#diaryRoot === null) return [];
 		const written = [];
 		for (const key of this.store.recentDiaryDays(Math.max(1, limit))) {
@@ -117,7 +117,7 @@ var MemoryEngine = class MemoryEngine {
 		return identityForSession(this.store, sessionId, this.now(), options.timezone ?? null);
 	}
 	/** The identity a session speaks for. */
-	identityOf(sessionId) {
+	identityOf(sessionId: string): IdentityRow | undefined {
 		const session = this.store.getSession(sessionId);
 		return (session === void 0 ? void 0 : this.store.getIdentity(session.identityId)) ?? this.store.getIdentity(MASTER_ID);
 	}
@@ -135,7 +135,7 @@ var MemoryEngine = class MemoryEngine {
 	* one-day deadline renders as a two-day window — visibly wrong, and only
 	* for the fraction of rows written before the session had a zone recorded.
 	*/
-	timezoneOf(sessionId) {
+	timezoneOf(sessionId: string): string | null {
 		return this.store.getSession(sessionId)?.timezone ?? this.#timezones.get(sessionId) ?? this.#timezone;
 	}
 	/**

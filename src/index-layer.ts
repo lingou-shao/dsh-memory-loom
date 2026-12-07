@@ -204,6 +204,20 @@ interface L0RangeRow {
 	created_at: number;
 	timezone: string | null;
 }
+/** body() 的 doc 分支取回行：loom_docs 的 title/body/chars/created_at 全 NOT NULL。 */
+interface LoomDocRow {
+	title: string;
+	body: string;
+	chars: number;
+	created_at: number;
+}
+/** body() 的 event 分支取回行：events 的 title/summary NOT NULL。 */
+interface LoomEventRefRow {
+	title: string;
+	summary: string;
+	l0_from: number;
+	l0_to: number;
+}
 /**
  * Read-mostly index over the store this plugin owns. Never mutates the
  * upstream tables; the three `loom_*` tables are its own.
@@ -396,7 +410,7 @@ class HookIndex {
 		return orphans;
 	}
 	/** Resolve a ref to its body text. */
-	body(identityId, ref) {
+	body(identityId: string, ref: string): BodyEnvelope {
 		const parsed = parseRef(ref);
 		if (parsed === null) return { ok: false, reason: `无法识别的编号：${ref}` };
 		if (parsed.kind === "tail") {
@@ -411,16 +425,16 @@ class HookIndex {
 		const link = this.db.prepare("SELECT doc_id FROM loom_links WHERE identity_id = ? AND ref = ?").get(identityId, normalizeRef(parsed));
 		if (link !== void 0) {
 			if (!this.refAlive(normalizeRef(parsed))) return { ok: false, reason: `${normalizeRef(parsed)} 已被删除（用户要求忘记或已过期清理），它的正文不再返回` };
-			const doc = this.db.prepare("SELECT title, body, chars, created_at FROM loom_docs WHERE id = ?").get(link.doc_id);
+			const doc = this.db.prepare("SELECT title, body, chars, created_at FROM loom_docs WHERE id = ?").get(link.doc_id) as unknown as LoomDocRow | undefined;
 			if (doc !== void 0) return { ok: true, label: doc.title, kind: "doc", text: doc.body, chars: doc.chars, at: doc.created_at };
 		}
 		if (parsed.kind === "doc") {
-			const doc = this.db.prepare("SELECT title, body, chars, created_at FROM loom_docs WHERE id = ? AND identity_id = ?").get(parsed.id, identityId);
+			const doc = this.db.prepare("SELECT title, body, chars, created_at FROM loom_docs WHERE id = ? AND identity_id = ?").get(parsed.id, identityId) as unknown as LoomDocRow | undefined;
 			if (doc === void 0) return { ok: false, reason: `没有正文 D${parsed.id}` };
 			return { ok: true, label: doc.title, kind: "doc", text: doc.body, chars: doc.chars, at: doc.created_at };
 		}
 		if (parsed.kind === "event") {
-			const event = this.db.prepare("SELECT title, summary, l0_from, l0_to FROM events WHERE id = ? AND identity_id = ?").get(parsed.id, identityId);
+			const event = this.db.prepare("SELECT title, summary, l0_from, l0_to FROM events WHERE id = ? AND identity_id = ?").get(parsed.id, identityId) as unknown as LoomEventRefRow | undefined;
 			if (event === void 0) return { ok: false, reason: `没有事件 E${parsed.id}` };
 			const text = this.rangeText(event.l0_from, event.l0_to);
 			if (text.length === 0) return { ok: false, reason: `E${parsed.id} 的原文已被清理（路人保留期或删除请求）。摘要：${clip(event.summary, 120)}` };
