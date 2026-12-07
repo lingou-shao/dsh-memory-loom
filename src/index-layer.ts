@@ -178,9 +178,31 @@ interface HookTailRow {
 }
 interface BodyFactRow {
 	text: string;
-	source_ids: string | null;
+	source_ids: string;
 	pinned: number;
 	created_at: number;
+}
+/** rebuild 时比对旧驻留行的局部形状；cold_until 可空（INDEX_SCHEMA 无 NOT NULL），
+ *  消费点有 `!== null` 守卫。 */
+interface HookColdRow {
+	ref: string;
+	resident: number;
+	access_count: number;
+	cold_until: number | null;
+}
+/** 未整理尾窗；MIN/MAX 在空集时为 NULL，turns（COUNT(*)）恒为 number，
+ *  消费点先按 turns === 0 早退再用 from/to。 */
+interface HookTailWindow {
+	from: number | null;
+	to: number | null;
+	turns: number;
+}
+/** rangeText 逐行形状；l0 的 role/text/created_at NOT NULL，timezone 可空。 */
+interface L0RangeRow {
+	role: string;
+	text: string;
+	created_at: number;
+	timezone: string | null;
 }
 /**
  * Read-mostly index over the store this plugin owns. Never mutates the
@@ -269,7 +291,7 @@ class HookIndex {
 		});
 		else this.db.prepare("DELETE FROM loom_hooks WHERE identity_id = ? AND ref = 'T'").run(identityId);
 		const previous = new Map();
-		for (const row of this.db.prepare("SELECT ref, resident, access_count, cold_until FROM loom_hooks WHERE identity_id = ?").all(identityId)) previous.set(row.ref, row);
+		for (const row of this.db.prepare("SELECT ref, resident, access_count, cold_until FROM loom_hooks WHERE identity_id = ?").all(identityId) as unknown as HookColdRow[]) previous.set(row.ref, row);
 		for (const candidate of candidates) {
 			const before = previous.get(candidate.ref);
 			const access = before?.access_count ?? 0;
@@ -381,7 +403,7 @@ class HookIndex {
 			const tail = this.db.prepare(`
         SELECT MIN(id) AS "from", MAX(id) AS "to", COUNT(*) AS turns
         FROM l0 WHERE identity_id = ? AND consolidated = 0
-      `).get(identityId);
+      `).get(identityId) as unknown as HookTailWindow | undefined;
 			if (tail === void 0 || tail.turns === 0) return { ok: false, reason: "现在没有未整理的对话，都已归入事件段" };
 			const text = this.rangeText(tail.from, tail.to);
 			return { ok: true, label: "最近未整理的对话", kind: "tail", text, chars: text.length, at: null };
@@ -459,7 +481,7 @@ class HookIndex {
 	* same arithmetic with one more lookup, and it is two characters.
 	*/
 	rangeText(from, to) {
-		const rows = this.db.prepare("SELECT role, text, created_at, timezone FROM l0 WHERE id >= ? AND id <= ? ORDER BY id").all(from, to);
+		const rows = this.db.prepare("SELECT role, text, created_at, timezone FROM l0 WHERE id >= ? AND id <= ? ORDER BY id").all(from, to) as unknown as L0RangeRow[];
 		const lines = [];
 		let lastDay = "";
 		for (const row of rows) {
