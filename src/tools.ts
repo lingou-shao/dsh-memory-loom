@@ -1,3 +1,4 @@
+import type { ParameterSchemaSpec, ToolRunContext } from "@deepseek-ai/dsh-tools";
 const KIND_CHOICES = [
 	"fact",
 	"preference",
@@ -20,7 +21,7 @@ const IDENTITY_ACTIONS = [
 	"erase",
 	"export"
 ];
-function sessionOf(exec) {
+function sessionOf(exec: ToolRunContext): string {
 	const agent = exec.agent;
 	if (agent === void 0) throw new Error("memory-loom: this tool needs an agent session");
 	return String(agent.id);
@@ -44,7 +45,7 @@ function dateOf(deps, sessionId, at) {
 * @param prefix - the configured prefix.
 * @returns a copy with renamed descriptions.
 */
-function renameParameters(parameters: Record<string, { description?: string }>, prefix) {
+function renameParameters(parameters: ParameterSchemaSpec, prefix: string) {
 	if (prefix === DEFAULT_TOOL_PREFIX) return parameters;
 	const out = {};
 	for (const [key, spec] of Object.entries(parameters)) out[key] = typeof spec.description === "string" ? {

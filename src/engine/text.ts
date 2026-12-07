@@ -671,7 +671,7 @@ function rareTokenHit(store, identityId, query, text) {
 * @param row - a fact (with `text`) or anything already rendered to a line.
 * @returns the searchable text.
 */
-function rowText(row) {
+function rowText(row: { text: unknown; aliases?: unknown }): string {
 	const aliases = typeof row.aliases === "string" ? row.aliases.trim() : "";
 	return aliases.length === 0 ? String(row.text) : `${String(row.text)} ${aliases}`;
 }
