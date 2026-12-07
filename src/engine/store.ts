@@ -1,3 +1,115 @@
+import type { SQLOutputValue } from "node:sqlite";
+/** 六张核心表的行类型：字段与可空性逐列取自下方各 *From 映射函数体（读写边界的权威）。
+ *  asString$1 → string；asNumber$1 → number；asNullableNumber → number | null；
+ *  asBoolean → boolean；`typeof === "string" ? x : null` → string | null。
+ *  role/status/kind/domain/ttl/source 等词汇列声明为 string：CHECK 只在写入时约束，
+ *  读取侧不重新校验；types.ts 的字面量联合留给写边界使用。 */
+interface IdentityRow {
+	id: string;
+	name: string;
+	role: string;
+	platform: string | null;
+	platformUserId: string | null;
+	status: string;
+	mergedInto: string | null;
+	createdAt: number;
+	lastActiveAt: number;
+	purgeAt: number | null;
+	metadata: Record<string, unknown>;
+}
+interface SessionRow {
+	sessionId: string;
+	identityId: string;
+	timezone: string | null;
+	startedAt: number;
+	lastActiveAt: number;
+	lastProvider: string | null;
+	lastModel: string | null;
+	turnCount: number;
+	tokenCount: number;
+	consolidatedThrough: number;
+}
+interface L0Row {
+	id: number;
+	sessionId: string;
+	identityId: string;
+	turn: number;
+	role: string;
+	text: string;
+	createdAt: number;
+	timezone: string | null;
+	eventId: number | null;
+	consolidated: boolean;
+	purgeAt: number | null;
+}
+interface FactRow {
+	id: number;
+	identityId: string;
+	text: string;
+	aliases: string;
+	kind: string;
+	source: string;
+	domain: string;
+	subdomain: string | null;
+	tags: string;
+	salience: number;
+	base: number;
+	stability: number;
+	stabilityMax: number;
+	accessCount: number;
+	lastAccessAt: number;
+	createdAt: number;
+	updatedAt: number;
+	confidence: number;
+	ttl: string;
+	expiresAt: number | null;
+	dueFrom: number | null;
+	nudgedAt: number | null;
+	resolvedAt: number | null;
+	outcome: string | null;
+	expiredAt: number | null;
+	status: string;
+	supersededBy: number | null;
+	pinned: boolean;
+	fromVisitor: boolean;
+	isolated: boolean;
+	weight: number;
+	sourceIds: string[];
+	evidence: Record<string, unknown>;
+	subject: string;
+	attr: string;
+	value: string | null;
+}
+interface EventRow {
+	id: number;
+	identityId: string;
+	sessionId: string;
+	title: string;
+	summary: string;
+	aliases: string;
+	domain: string;
+	startedAt: number;
+	endedAt: number;
+	turnFrom: number;
+	turnTo: number;
+	salience: number;
+	valence: number;
+	arousal: number;
+	l0From: number;
+	l0To: number;
+	/** 全仓无任何赋值（#016 的死字段），不删除。 */
+	factIds: number[];
+	status: string;
+	createdAt: number;
+}
+interface NarrativeRow {
+	id: number;
+	version: number;
+	text: string;
+	evidenceCount: number;
+	createdAt: number;
+	archived: boolean;
+}
 /** `trace()` 的写侧契约：七键必传。可空值写 `| null` 而不是可选键——驱动拒绑 `undefined`，
  *  而本调用在 prompt guard 内，缺列不会报错，只会静默渲染空记忆块。 */
 interface TraceEntry {
@@ -29,7 +141,7 @@ function parseJson(value: unknown, fallback) {
 		return fallback;
 	}
 }
-function identityFrom(row) {
+function identityFrom(row: Record<string, SQLOutputValue>): IdentityRow {
 	return {
 		id: asString$1(row["id"]),
 		name: asString$1(row["name"]),
@@ -44,7 +156,7 @@ function identityFrom(row) {
 		metadata: parseJson(row["metadata"], {})
 	};
 }
-function sessionFrom(row) {
+function sessionFrom(row: Record<string, SQLOutputValue>): SessionRow {
 	return {
 		sessionId: asString$1(row["session_id"]),
 		identityId: asString$1(row["identity_id"]),
@@ -58,7 +170,7 @@ function sessionFrom(row) {
 		consolidatedThrough: asNumber$1(row["consolidated_through"])
 	};
 }
-function l0From(row) {
+function l0From(row: Record<string, SQLOutputValue>): L0Row {
 	return {
 		id: asNumber$1(row["id"]),
 		sessionId: asString$1(row["session_id"]),
@@ -73,7 +185,7 @@ function l0From(row) {
 		purgeAt: asNullableNumber(row["purge_at"])
 	};
 }
-function factFrom(row) {
+function factFrom(row: Record<string, SQLOutputValue>): FactRow {
 	return {
 		id: asNumber$1(row["id"]),
 		identityId: asString$1(row["identity_id"]),
@@ -113,7 +225,7 @@ function factFrom(row) {
 		value: typeof row["value"] === "string" && row["value"].length > 0 ? row["value"] : null
 	};
 }
-function eventFrom(row) {
+function eventFrom(row: Record<string, SQLOutputValue>): EventRow {
 	return {
 		id: asNumber$1(row["id"]),
 		identityId: asString$1(row["identity_id"]),
@@ -136,7 +248,7 @@ function eventFrom(row) {
 		createdAt: asNumber$1(row["created_at"])
 	};
 }
-function narrativeFrom(row) {
+function narrativeFrom(row: Record<string, SQLOutputValue>): NarrativeRow {
 	return {
 		id: asNumber$1(row["id"]),
 		version: asNumber$1(row["version"]),
@@ -928,7 +1040,7 @@ var MemoryStore = class {
 	updateFactDue(id, due, now, extraEvidence = {}) {
 		const current = this.getFact(id);
 		if (current === void 0) return;
-		const evidence = {
+		const evidence: Record<string, unknown> = {
 			...current.evidence,
 			...extraEvidence,
 			ttlPhrase: due.phrase
