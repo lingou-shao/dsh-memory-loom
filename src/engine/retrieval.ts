@@ -1,3 +1,46 @@
+/** 打分 item 五族（#055）。字段集与各分支的权威来源是 retrieval.ts 的六个生产字面量
+ *  （batch15 预检逐字段对账）：event 独有 valence/arousal（#062 的消费前提）；
+ *  impression 的 id 是身份字符串（#056，其余四族是行号 number）；diary 的 meta.mood
+ *  恒 undefined（diary 映射无此列，#058）；preference 的 meta.clock 仅钟点规矩项携带
+ *  （#059——盘点原文说在 fact 分支，与代码不符，已纠偏）；status 除 fact 外恒 "active"。 */
+interface FactItemMeta {
+	pinned: boolean;
+	kind: string;
+	domain: string;
+	ttl: string;
+	expiresAt: number | null;
+	dueFrom: number | null;
+	duePrecision: string | null;
+	source: string;
+	confidence: number;
+	unconfirmed: boolean;
+	promisor: string | null;
+}
+interface EventItemMeta {
+	domain: string;
+	turnFrom: number;
+	turnTo: number;
+	l0From: number;
+	l0To: number;
+}
+interface ImpressionItemMeta {
+	confidence: number;
+}
+interface DiaryItemMeta {
+	mood?: undefined;
+	dayKey: string;
+}
+interface PreferenceItemMeta {
+	resident: boolean;
+	clock?: true;
+	kind?: string;
+}
+type ScoredItem =
+	| { kind: "fact"; id: number; text: string; similarity: number; strength: number; emotion: number; layerPenalty: number; expiryFactor: number; conflictFactor: number; score: number; createdAt: number; salience: number; status: string; possiblyStale: boolean; meta: FactItemMeta }
+	| { kind: "event"; id: number; text: string; similarity: number; strength: number; emotion: number; layerPenalty: number; expiryFactor: number; conflictFactor: number; score: number; createdAt: number; salience: number; valence: number; arousal: number; status: "active"; possiblyStale: false; meta: EventItemMeta }
+	| { kind: "impression"; id: string; text: string; similarity: number; strength: number; emotion: number; layerPenalty: number; expiryFactor: number; conflictFactor: number; score: number; createdAt: number; salience: number; status: "active"; possiblyStale: false; meta: ImpressionItemMeta }
+	| { kind: "diary"; id: number; text: string; similarity: number; strength: number; emotion: number; layerPenalty: number; expiryFactor: number; conflictFactor: number; score: number; createdAt: number; salience: number; status: "active"; possiblyStale: false; meta: DiaryItemMeta }
+	| { kind: "preference"; id: number; text: string; similarity: number; strength: number; emotion: number; layerPenalty: number; expiryFactor: number; conflictFactor: number; score: number; createdAt: number; salience: number; status: "active"; possiblyStale: false; meta: PreferenceItemMeta };
 const NEGATIONS = /(?:不|没|别|勿|未|\bnever\b|\bnot\b|\bno\b)/iu;
 /*
 * 含否定字、却不表否定的固定搭配。
@@ -130,7 +173,7 @@ function normalize(raw, top) {
 	if (!(top > 0)) return 0;
 	return Math.max(0, Math.min(1, raw / top));
 }
-function scoreFact(fact, similarity, config, now, possiblyStale) {
+function scoreFact(fact, similarity, config, now, possiblyStale): ScoredItem {
 	const decay = strength({
 		base: fact.base,
 		stability: fact.stability,
@@ -547,14 +590,14 @@ function recall(input) {
 	const topFactRaw = factHits.filter((hit) => hit.viaFts).reduce((best, hit) => Math.max(best, hit.raw), 0);
 	const topEventRaw = eventHits.filter((hit) => hit.viaFts).reduce((best, hit) => Math.max(best, hit.raw), 0);
 
-	const facts = [];
+	const facts: ScoredItem[] = [];
 	for (const { fact, raw, viaFts, relaxed } of factHits) {
 		const base = viaFts ? normalize(raw, topFactRaw) * (relaxed ? relaxPenalty : 1) : raw;
 		const scored = scoreFact(fact, fact.pinned ? Math.max(base, .45) : base, config, now, match !== void 0 && detectConflict(query, fact.text));
 		if (scored.score >= config.retrieval.minScore || fact.pinned) facts.push(scored);
 	}
 	facts.sort((a, b) => b.score - a.score);
-	const events = [];
+	const events: ScoredItem[] = [];
 	for (const { event, raw, viaFts, relaxed } of eventHits) {
 		const similarity = viaFts ? normalize(raw, topEventRaw) * (relaxed ? relaxPenalty : 1) : raw;
 		const decay = strength({
@@ -664,7 +707,7 @@ function recall(input) {
 	} catch {
 		degraded = true;
 	}
-	const subjective = [];
+	const subjective: ScoredItem[] = [];
 	try {
 		const impression$1 = store.getImpression(identityId);
 		if (impression$1 !== void 0) subjective.push({
