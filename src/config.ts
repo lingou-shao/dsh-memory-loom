@@ -75,7 +75,7 @@ const OWN_TOOLS = /* @__PURE__ */ new WeakSet();
 * @param prefix - the configured prefix.
 * @returns the same text with the configured prefix.
 */
-function renameToolNames(text, prefix) {
+function renameToolNames(text: string, prefix: string): string {
 	if (prefix === DEFAULT_TOOL_PREFIX || text.length === 0) return text;
 	let out = text;
 	for (const suffix of TOOL_SUFFIXES) out = out.replaceAll(`${DEFAULT_TOOL_PREFIX}${suffix}`, `${prefix}${suffix}`);
@@ -307,12 +307,20 @@ const Config$1 = z.object({
 		includeAssistant: z.boolean().default(indexDefaults.includeAssistant)
 	})
 });
+/** 插件配置的类型单一来源（#032）：直接取 schemastery 的推断助手，不手抄 schema。
+ *  已知局限：ObjectT 自带 `& Dict` 字符串索引签名（库契约），schema 键名拼写错误
+ *  无法被类型检查发现——键的可靠性仍由 schema 默认值与 validateConfig 的边界检查承载。 */
+type ConfigT = Schemastery.TypeT<typeof Config$1>;
+/** 引擎侧策略对象 = toEngineConfig 的输出（#030 的单一来源，不另建接口避免双源）。
+ *  retrieval.dueTodayFestive 不在此形状中（#031）：默认值独有字段，不在插件 schema、
+ *  不被整段展开携带，运行时 retrieval.ts:869 以 `!== false` 吸收缺省。 */
+type EngineConfig = ReturnType<typeof toEngineConfig>;
 /**
 * Flatten the plugin configuration into the engine's policy object.
 * @param config - validated plugin config.
 * @returns the engine configuration.
 */
-function toEngineConfig(config) {
+function toEngineConfig(config: ConfigT) {
 	return {
 		locale: config.locale,
 		l0: { ...config.l0 },
@@ -361,7 +369,7 @@ function toEngineConfig(config) {
 * @param config - validated config.
 * @throws when a bound is inconsistent.
 */
-function validateConfig(config) {
+function validateConfig(config: ConfigT): void {
 	if (config.path.length === 0) throw new Error("memory-loom: `path` must not be empty");
 	if (config.timezone.length > 0 && !isValidTimeZone(config.timezone)) throw new Error(`memory-loom: timezone "${config.timezone}" is not a valid IANA zone`);
 	if (config.retrieval.hardCapTokens < config.retrieval.budgetTokens) throw new Error("memory-loom: retrieval.hardCapTokens must be >= retrieval.budgetTokens");

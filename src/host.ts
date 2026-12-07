@@ -17,7 +17,7 @@ function preferenceOf(config): { provider: string | null; model: string | null }
 * @param config - plugin config, for the configured fallback route.
 * @returns a bridge whose `complete` never resolves without text.
 */
-function createLlmBridge(ctx, config): {
+function createLlmBridge(ctx, config: ConfigT): {
 	complete: LlmFn;
 	available: () => boolean;
 	resolve: (preference?: { provider?: string; model?: string }) => Promise<{ provider: string; model: string } | undefined>;

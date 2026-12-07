@@ -17,6 +17,11 @@ const TEST_READ_ONLY_SUFFIXES = /* @__PURE__ */ new Set([
 	"pack",
 	"attribution"
 ]);
+/** testMode 在两相解析后被追加的运行时字段：schema 与冻结 d.ts 都没有；ingest 只写 resolvedPath，tools.ts 的 doctor 用 ?? "?" 吸收。 */
+interface ResolvedTestMode {
+	resolvedPath: string;
+	sourcePath?: string;
+}
 /**
 * 这次运行是哪一相。
 *
@@ -24,7 +29,7 @@ const TEST_READ_ONLY_SUFFIXES = /* @__PURE__ */ new Set([
 * @param config - 已经过 schema 的插件配置。
 * @returns "ingest" 或 "eval"。
 */
-function testModeOf(config) {
+function testModeOf(config: ConfigT): "ingest" | "eval" {
 	const declared = config.testMode.mode;
 	if (declared === "eval" || declared === "ingest") return declared;
 	return config.testMode.readOnly === false ? "ingest" : "eval";
@@ -108,7 +113,7 @@ function enterTestMode(config, logger) {
 * @param prefix - 配置的 `toolPrefix`。
 * @returns 同名同 schema、`execute` 只回一句拒绝的定义。
 */
-function testReadOnlyTool(definition, prefix) {
+function testReadOnlyTool(definition, prefix: string) {
 	return {
 		...definition,
 		execute: async () => renameToolNames(`memory-loom 处于测试评测模式（testMode.mode="eval"）：${definition.name} 会改动记忆，本次调用被拒绝。读取请用 memory_search / memory_expand / memory_episodes。要建库或回放，把 testMode.mode 设为 "ingest"；这不会影响产品常态——testMode.enabled=false 时一切照常读写。`, prefix)
@@ -120,7 +125,7 @@ function testReadOnlyTool(definition, prefix) {
 * @param prefix - 配置的 `toolPrefix`。
 * @returns 只读工具为 true。
 */
-function testReadAllowed(name, prefix) {
+function testReadAllowed(name: string, prefix: string): boolean {
 	const suffix = name.startsWith(prefix) ? name.slice(prefix.length) : name;
 	return TEST_READ_ONLY_SUFFIXES.has(suffix);
 }

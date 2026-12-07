@@ -23,7 +23,7 @@ function textOf(content) {
 * @param ctx - plugin context.
 * @param config - validated plugin config.
 */
-function apply(ctx: Context, config) {
+function apply(ctx: Context, config: ConfigT) {
 	validateConfig(config);
 	const logger = ctx.logger("memory-loom");
 	/*
