@@ -110,6 +110,82 @@ interface NarrativeRow {
 	createdAt: number;
 	archived: boolean;
 }
+/** insertFact 的写侧输入。expiresAt 必传且可为 null：两个调用方都显式给出（due?.to ?? null / null），
+ *  「必传」意味着不给就是编译错误，而不是悄悄落进列默认——这是 #039 的类型级防线。
+ *  updatedAt 被本方法接受但不读取：created_at/updated_at/last_access_at 三列都用
+ *  `createdAt ?? Date.now()`；现有调用方会传它，按 S8 纪律登记而不删。 */
+interface FactInput {
+	identityId: string;
+	text: string;
+	kind: string;
+	source: string;
+	domain: string;
+	salience: number;
+	base: number;
+	stability: number;
+	stabilityMax: number;
+	confidence: number;
+	ttl: string;
+	expiresAt: number | null;
+	fromVisitor: boolean;
+	isolated: boolean;
+	tags?: string[];
+	subdomain?: string | null;
+	dueFrom?: number | null;
+	pinned?: boolean;
+	weight?: number;
+	sourceIds?: string[];
+	evidence?: Record<string, unknown>;
+	aliases?: string[];
+	aliasLimit?: number;
+	subject?: string;
+	attr?: string;
+	value?: string | null;
+	createdAt?: number;
+	updatedAt?: number;
+}
+/** updateFactState 的增量补丁：省略 = 保留旧值。expiresAt / dueFrom / expiredAt 三个日期
+ *  字段刻意用 `=== void 0` 判断——省略 = 保留，显式 null = 清空；这个语义区别编译器
+ *  表达不了（strictNullChecks 关闭下更不可见），只能由本注释与调用纪律承载（#040）。 */
+interface FactPatch {
+	status?: string;
+	supersededBy?: number | null;
+	weight?: number;
+	expiresAt?: number | null;
+	dueFrom?: number | null;
+	ttl?: string;
+	expiredAt?: number | null;
+	confidence?: number;
+	pinned?: boolean;
+	evidence?: Record<string, unknown>;
+	updatedAt?: number;
+}
+/** rememberDue 的输入：appendL0 记录去掉 purgeAt 后的形状（appendL0 会把完整记录
+ *  原样转发进来；到期扫描的两个内部调用点 role 恒为 "user"）。非 user 行由体内
+ *  `!== "user"` 守卫筛掉——守卫是运行时行为，不因标注消失。
+ *  turn 是调用方按记录形状传入的，方法体不读取（同 FactInput.updatedAt，登记不删）。 */
+interface L0Recall {
+	identityId: string;
+	turn: number;
+	sessionId: string;
+	role: L0Role;
+	text: string;
+	createdAt: number;
+	timezone: string | null;
+}
+/** appendL0 的写侧输入。role 用写侧词汇联合 L0Role：l0.role 有 CHECK 约束，
+ *  写侧只允许这两个值；读取侧（L0Row）仍是 string。purgeAt 是访客过期时间戳，
+ *  非访客显式 null（#042；唯一外部调用方引擎侧显式给出）。 */
+interface L0Append {
+	sessionId: string;
+	identityId: string;
+	turn: number;
+	role: L0Role;
+	text: string;
+	createdAt: number;
+	timezone: string | null;
+	purgeAt: number | null;
+}
 /** `trace()` 的写侧契约：七键必传。可空值写 `| null` 而不是可选键——驱动拒绑 `undefined`，
  *  而本调用在 prompt guard 内，缺列不会报错，只会静默渲染空记忆块。 */
 interface TraceEntry {
@@ -407,7 +483,7 @@ var MemoryStore = class {
 		} catch {}
 	}
 	/** Create the master identity if it does not exist yet. */
-	ensureMaster(id, name$1, now) {
+	ensureMaster(id: string, name$1: string, now: number): IdentityRow | undefined {
 		const existing = this.getIdentity(id);
 		if (existing !== void 0) return existing;
 		this.db.prepare(`
@@ -417,7 +493,7 @@ var MemoryStore = class {
 		return this.getIdentity(id);
 	}
 	/** Fetch one identity. */
-	getIdentity(id) {
+	getIdentity(id: string): IdentityRow | undefined {
 		const row = this.db.prepare("SELECT * FROM identities WHERE id = ?").get(id);
 		return row === void 0 ? void 0 : identityFrom(row);
 	}
@@ -426,7 +502,7 @@ var MemoryStore = class {
 		return this.db.prepare("SELECT * FROM identities ORDER BY created_at ASC").all().map(identityFrom);
 	}
 	/** Insert or update an identity row. */
-	upsertIdentity(identity) {
+	upsertIdentity(identity: IdentityRow): void {
 		this.db.prepare(`
       INSERT INTO identities (id, name, role, platform, platform_user_id, status, merged_into, created_at, last_active_at, purge_at, metadata)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -497,7 +573,7 @@ var MemoryStore = class {
 		return this.db.prepare("SELECT * FROM sessions ORDER BY last_active_at DESC").all().map(sessionFrom);
 	}
 	/** Append one raw message. */
-	appendL0(input) {
+	appendL0(input: L0Append): number {
 		const id = asNumber$1(this.db.prepare(`
       INSERT INTO l0 (session_id, identity_id, turn, role, text, tokens, created_at, timezone, purge_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -530,7 +606,7 @@ var MemoryStore = class {
 	* @param id - the row just written.
 	* @param input - the same record `appendL0` took.
 	*/
-	rememberDue(id, input) {
+	rememberDue(id: number, input: L0Recall): void {
 		if (input.role !== "user") return;
 		const text = input.text;
 		const said = input.createdAt;
@@ -823,7 +899,7 @@ var MemoryStore = class {
 		return n;
 	}
 	/** Insert one fact and return its id. */
-	insertFact(fact) {
+	insertFact(fact: FactInput): number {
 		const now = fact.createdAt ?? Date.now();
 		/*
 		* 别名走自己那一列（v7）。
@@ -1017,7 +1093,7 @@ var MemoryStore = class {
 		}));
 	}
 	/** Update lifecycle columns. */
-	updateFactState(id, patch) {
+	updateFactState(id: number, patch: FactPatch): void {
 		const current = this.getFact(id);
 		if (current === void 0) return;
 		this.db.prepare(`
