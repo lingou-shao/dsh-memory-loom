@@ -543,7 +543,7 @@ const SCHEMA = `
 * @param path - database file path, or `:memory:` for an ephemeral store.
 * @returns the open connection.
 */
-function openDatabase(path) {
+function openDatabase(path: string): DatabaseSync {
 	if (path !== ":memory:") mkdirSync(dirname(path), { recursive: true });
 	const db = new DatabaseSync(path);
 	// WAL needs shared-memory support. Network shares, some FUSE mounts and a few
@@ -575,13 +575,13 @@ function openDatabase(path) {
 * @param ddl - the full column definition.
 * @returns whether the column had to be added.
 */
-function ensureColumn(db, table, column, ddl) {
+function ensureColumn(db: DatabaseSync, table: string, column: string, ddl: string): boolean {
 	const existing = db.prepare(`PRAGMA table_info(${table})`).all();
 	if (existing.some((row) => row["name"] === column)) return false;
 	db.exec(`ALTER TABLE ${table} ADD COLUMN ${ddl}`);
 	return true;
 }
-function migrate(db) {
+function migrate(db: DatabaseSync): void {
 	const current = Number(db.prepare("PRAGMA user_version").get()?.user_version ?? 0);
 	db.exec(SCHEMA);
 	// Retrieval aliases (v2). An older store keeps every row; only the new
@@ -712,7 +712,7 @@ function migrate(db) {
 	if (current < SCHEMA_VERSION) db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
 }
 /** Flush the write-ahead log so another process sees every committed turn (Q50 emergency flush). */
-function checkpoint(db) {
+function checkpoint(db: DatabaseSync): void {
 	try {
 		db.exec("PRAGMA wal_checkpoint(PASSIVE)");
 	} catch {}

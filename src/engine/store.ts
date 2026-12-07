@@ -9,19 +9,19 @@ interface TraceEntry {
 	durationMs: number | null;
 	error: string | null;
 }
-function asString$1(value, fallback = "") {
+function asString$1(value: unknown, fallback: string = ""): string {
 	return typeof value === "string" ? value : fallback;
 }
-function asNumber$1(value, fallback = 0) {
+function asNumber$1(value: unknown, fallback: number = 0): number {
 	return typeof value === "number" ? value : typeof value === "bigint" ? Number(value) : fallback;
 }
-function asNullableNumber(value) {
+function asNullableNumber(value: unknown): number | null {
 	return typeof value === "number" ? value : typeof value === "bigint" ? Number(value) : null;
 }
-function asBoolean(value) {
+function asBoolean(value: unknown): boolean {
 	return asNumber$1(value) !== 0;
 }
-function parseJson(value, fallback) {
+function parseJson(value: unknown, fallback) {
 	if (typeof value !== "string") return fallback;
 	try {
 		return JSON.parse(value);
