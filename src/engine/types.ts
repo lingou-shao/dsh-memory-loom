@@ -1,3 +1,20 @@
+/** 库内词汇的权威来源是 db.ts 的 CHECK 约束与 domain.ts 的 LEXICON，不是变量名。
+ *  同名但取值不同的列（四处 status）各自命名，不合并成一个「状态」类型。 */
+type IdentityRole = "master" | "friend" | "visitor";
+type IdentityStatus = "active" | "pending_review" | "rejected" | "merged";
+type L0Role = "user" | "assistant";
+type FactKind = "fact" | "preference" | "instruction" | "plan" | "relationship";
+type FactTtl = "none" | "absolute" | "relative";
+type FactStatus = "active" | "superseded" | "disputed" | "pending_delete";
+type EventStatus = "active" | "archived";
+type EdgeType = "SUPERSEDES" | "CONTRADICTS" | "CORROBORATES";
+type PersonaEditableBy = "master" | "ai" | "both" | "none";
+type ClaimStatus = "pending" | "approved" | "rejected";
+type JobStatus = "pending" | "running" | "done" | "dead";
+/** detectDomain 无命中时回落 "other"，而 LEXICON 没有这个键。 */
+type Domain = keyof typeof LEXICON | "other";
+/** segment.ts 内产出的七个理由字面量；dynamicBound 的 reason 是模板串，不在此列。 */
+type SegmentReason = "start" | "hard-gap" | "hard-topic" | "soft-emotion" | "absolute" | "secondary-topic" | "secondary-emotion";
 /** Resolved defaults, mirroring the decision table; every field is overridable from the plugin config. */
 function defaultEngineConfig() {
 	return {
