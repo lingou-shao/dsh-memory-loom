@@ -1170,7 +1170,7 @@ const QUOTE_FRAGMENT = {
 * @param text - the text to measure.
 * @returns an estimated token count.
 */
-function estimateTokens(text) {
+function estimateTokens(text: string): number {
 	let cjk = 0;
 	let latin = 0;
 	let other = 0;

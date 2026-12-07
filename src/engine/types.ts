@@ -1,3 +1,23 @@
+/** 截止时间是一个区间，precision 表示两端的可信度。kind 与 precision 的权威来源是各构造点：
+ *  time.ts 的 resolveDue 产出 absolute/relative × day/week/month/fuzzy；render.ts 的节日、
+ *  农历、节气路径（quotesOnDay 专用）产出 kind:"festival" 与 precision:"window"。
+ *  lib/index.d.ts 的联合不含这两值（冻结不改，分歧已挂账）；规则表 find() 的四种命中记录
+ *  （lunar-literal / festival-before / solar-term / festival-day）是中间产物不是窗口，
+ *  刻意不在本联合内——运行时由 store 的 due.kind !== "festival" 区分二者。 */
+type DueWindow = {
+	kind: "absolute" | "relative" | "festival";
+	from: number;
+	to: number;
+	precision: "day" | "week" | "month" | "fuzzy" | "window";
+	phrase: string;
+};
+/** `E37` / `F12` / `D3` / `P3` / `L120-123` / `T` 解出的引用。`T` 是未整合的尾部轮，
+ *  只有 id；其余都是单行引用或 `L` 的区间引用，带 `to`。d.ts 的 Ref 缺 "turn" 与 `to`
+ *  （冻结不改，分歧已挂账）。 */
+type RefKind = "event" | "fact" | "doc" | "preference" | "turn";
+type Ref =
+	| { kind: "tail"; id: number }
+	| { kind: RefKind; id: number; to: number };
 /** 库内词汇的权威来源是 db.ts 的 CHECK 约束与 domain.ts 的 LEXICON，不是变量名。
  *  同名但取值不同的列（四处 status）各自命名，不合并成一个「状态」类型。 */
 type IdentityRole = "master" | "friend" | "visitor";

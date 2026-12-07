@@ -564,7 +564,7 @@ function resolveDue(text, baseTs, timeZone) {
 *   让每一条事实抽取都认「下一个中秋」会把到期判断整体改掉）。
 * @returns the window, or undefined when it names none, or names one already gone.
 */
-function parseDue(text, baseTs, timeZone, options?: { festive?: boolean }) {
+function parseDue(text: string, baseTs: number, timeZone: string | null | undefined, options?: { festive?: boolean }) {
 	const festive = options !== void 0 && options.festive === true;
 	const hit = festive ? latestDue(text, baseTs, timeZone, {
 		festive: true

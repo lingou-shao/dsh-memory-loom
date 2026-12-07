@@ -50,7 +50,7 @@ const INDEX_SCHEMA = `
  * `T` is the tail: turns captured but not yet consolidated, which have no
  * event yet and would otherwise be invisible to the index.
  */
-function parseRef(raw) {
+function parseRef(raw: unknown): Ref | null {
 	const value = String(raw ?? "").trim();
 	if (/^#?\s*t$/iu.test(value)) return { kind: "tail", id: 0 };
 	/*
@@ -67,7 +67,7 @@ function parseRef(raw) {
 		d: "doc",
 		p: "preference",
 		l: "turn"
-	}[match[1].toLowerCase()];
+	}[match[1].toLowerCase()] as RefKind;
 	const id = Number(match[2]);
 	const to = match[3] === void 0 ? id : Number(match[3]);
 	/*
@@ -82,7 +82,7 @@ function parseRef(raw) {
 		to: Math.max(id, to)
 	};
 }
-function normalizeRef(parsed) {
+function normalizeRef(parsed: Ref): string {
 	if (parsed.kind === "tail") return "T";
 	if (parsed.kind === "turn") return parsed.to === void 0 || parsed.to === parsed.id ? `L${parsed.id}` : `L${parsed.id}-${parsed.to}`;
 	return `${{
@@ -114,7 +114,7 @@ function safeCut(text, index) {
 	return at - 1 >= 1 ? at - 1 : Math.min(at + 1, max);
 }
 /** A slice of `text` starting at `offset` that fits `budget` tokens. */
-function sliceByTokens(text, offset, budget) {
+function sliceByTokens(text: string, offset: number, budget: number): { piece: string; end: number; done: boolean } {
 	const start = Math.max(0, Number.isFinite(offset) ? offset : 0);
 	const rest = text.slice(start);
 	if (rest.length === 0) return { piece: "", end: start, done: true };
