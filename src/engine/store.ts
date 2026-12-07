@@ -1275,7 +1275,7 @@ var MemoryStore = class {
 	* @param limit - 名额（只约束 `user`；`unconfirmed` 只吃剩下的空位）。
 	* @returns `{ user, unconfirmed }`，两桶不相交。
 	*/
-	planRows(sqlWithFilter, params, limit) {
+	planRows(sqlWithFilter: (filter: string) => string, params: SQLOutputValue[], limit: number) {
 		if (limit <= 0) return {
 			user: [],
 			unconfirmed: []
@@ -1403,7 +1403,7 @@ var MemoryStore = class {
 		* `changes`, not `RETURNING id`: `impressions` is keyed by identity_id and
 		* has no `id` column, so a shared RETURNING clause cannot cover all five.
 		*/
-		const wipe = (sql) => Number(this.db.prepare(sql).run(identityId).changes);
+		const wipe = (sql: string): number => Number(this.db.prepare(sql).run(identityId).changes);
 		return {
 			events: wipe("DELETE FROM events WHERE identity_id = ?"),
 			preferences: wipe("DELETE FROM preferences WHERE identity_id = ?"),
@@ -1486,7 +1486,7 @@ var MemoryStore = class {
       WHERE events_fts MATCH ? AND e.id = events_fts.rowid AND e.identity_id = ? AND e.status = 'active'
       ORDER BY bm25 LIMIT ?
     `;
-		let rows;
+		let rows: Record<string, SQLOutputValue>[];
 		try {
 			rows = this.db.prepare(sql).all(bodyWeight, scoped, identityId, limit);
 		} catch {
@@ -1621,7 +1621,7 @@ var MemoryStore = class {
 		if (expr === void 0) return [];
 		const own = new Set(tokensOf(query).filter((token) => !isThinToken(token) && !QUOTE_FRAME.test(token)));
 		if (own.size === 0) return [];
-		let rows;
+		let rows: Record<string, SQLOutputValue>[];
 		try {
 			rows = this.db.prepare(`
         SELECT l.id, l.session_id, l.turn, l.text, l.created_at
