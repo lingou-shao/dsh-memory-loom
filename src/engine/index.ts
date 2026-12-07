@@ -19,9 +19,21 @@ interface MessageInput {
 	createdAt?: number;
 	timezone?: string | null;
 }
+/** MemoryEngine 的构造参数（#046）。config 即 toEngineConfig 的输出（EngineConfig）；
+ *  其余键可选，缺省行为见构造器（now 缺省 Date.now、diaryRoot 缺省不镜像、
+ *  ownerName 缺省「主人」）。 */
+interface EngineOptions {
+	path: string;
+	config: EngineConfig;
+	now?: () => number;
+	llm?: LlmFn;
+	ownerName?: string;
+	timezone?: string | null;
+	diaryRoot?: string | null;
+}
 /** The memory engine. */
 var MemoryEngine = class MemoryEngine {
-	config;
+	config: EngineConfig;
 	store: InstanceType<typeof MemoryStore>;
 	#now: () => number;
 	#llm: LlmFn | undefined;
@@ -35,7 +47,7 @@ var MemoryEngine = class MemoryEngine {
 	#inFlight: Set<string> = /* @__PURE__ */ new Set();
 	#timezones: Map<string, string> = /* @__PURE__ */ new Map();
 	#closed = false;
-	constructor(options) {
+	constructor(options: EngineOptions) {
 		this.config = options.config;
 		this.#now = options.now ?? (() => Date.now());
 		this.#llm = options.llm;
@@ -53,7 +65,7 @@ var MemoryEngine = class MemoryEngine {
 	* Open (or create) the store at `options.path`.
 	* @param options - path, config, clock and optional model bridge.
 	*/
-	static open(options) {
+	static open(options: EngineOptions) {
 		return new MemoryEngine(options);
 	}
 	/** Current clock value. */
