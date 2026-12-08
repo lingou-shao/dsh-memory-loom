@@ -1631,8 +1631,8 @@ var MemoryStore = class {
 	topicAnchor(identityId, query, cap) {
 		const terms = [...new Set(tokensOf(query))].filter((token) => !isThinToken(token) && !QUOTE_FRAME.test(token));
 		const cue = topicPhrase(query);
-		let best = null;
-		const consider = (term, rank) => {
+		let best: { term: string; df: number; rank: number } | null = null;
+		const consider = (term: string, rank: number) => {
 			let df;
 			try {
 				/*
