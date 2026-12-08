@@ -507,7 +507,7 @@ var MemoryEngine = class MemoryEngine {
 		* relaxed hit can never outrank a strict one; `guard` drops candidates
 		* that share too little of the query to be worth showing.
 		*/
-		const pushFact = (fact, score) => {
+		const pushFact = (fact: FactRow, score: number) => {
 			if (seen.has(`fact:${fact.id}`)) return;
 			if (cross && !isVisibleCrossIdentity(target.role, fact)) return;
 			seen.add(`fact:${fact.id}`);
