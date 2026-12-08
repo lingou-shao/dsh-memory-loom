@@ -731,7 +731,7 @@ var MemoryStore = class {
 		this.setMeta(stamp, "1");
 		return filled;
 	}
-	l0ByIds(ids) {
+	l0ByIds(ids: number[]) {
 		if (ids.length === 0) return [];
 		const placeholders = ids.map(() => "?").join(",");
 		const rows = this.db.prepare(`SELECT * FROM l0 WHERE id IN (${placeholders})`).all(...ids);
