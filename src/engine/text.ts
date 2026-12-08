@@ -1135,7 +1135,7 @@ const TOPIC_WINDOW = 30 * 864e5;
 * @param seedIndex - 命中轮在 `meta` 里的下标。
 * @returns 扩展后的 l0 行区间。
 */
-function widenTurn(meta, seedIndex, opts) {
+function widenTurn(meta: { turn: number; from: number; to: number; at: number; chars: number }[], seedIndex: number, opts: { maxTurns: number; maxChars: number; gapMs: number }) {
 	const seed = meta[seedIndex];
 	let first = seedIndex;
 	let last = seedIndex;
