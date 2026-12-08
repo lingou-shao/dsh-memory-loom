@@ -173,7 +173,7 @@ function buildTools(deps) {
 					* 是摘要里已经逐字带着的那一句——M02 有一批事件的 `title` 本来就是
 					* 用户原话，再说一遍纯属重复计费。
 					*/
-					let eventQuoteText = null;
+					let eventQuoteText: string | null = null;
 					if (config.retrieval.eventQuote > 0 && hit.kind === "event" && Array.isArray(hit.l0) && hit.l0.length === 2) {
 						const rows = engine.store.l0ByIds(hit.l0);
 						const head = rows.length > 0 ? String(rows[0].text ?? "") : "";

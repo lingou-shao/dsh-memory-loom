@@ -1180,7 +1180,7 @@ function estimateTokens(text: string): number {
 	return Math.ceil(cjk * .65 + latin / 4 + other * .25);
 }
 /** Clip text to `maxChars`, appending an ellipsis when something was cut. */
-function clip(text, maxChars) {
+function clip(text: string, maxChars: number): string {
 	if (text.length <= maxChars) return text;
 	return `${text.slice(0, Math.max(0, maxChars - 1)).trimEnd()}…`;
 }
