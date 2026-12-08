@@ -349,7 +349,7 @@ function narrativeFrom(row: Record<string, SQLOutputValue>): NarrativeRow {
 * @param seeds - the names the query already names.
 * @returns the seeds plus every name in their group.
 */
-function nameClosure(pairs, seeds) {
+function nameClosure(pairs: string[][], seeds: string[]): Set<string> {
 	const names = /* @__PURE__ */ new Set(seeds);
 	if (pairs.length === 0) return names;
 	const parent = /* @__PURE__ */ new Map();
@@ -421,7 +421,7 @@ const PLAN_PASS2 = `AND CASE
     END = 1`;
 /** The store: one connection, typed statements, no policy. */
 var MemoryStore = class {
-	db;
+	db: DatabaseSync;
 	/*
 	* 文档频率与行数的缓存（v9，§106）。
 	*
