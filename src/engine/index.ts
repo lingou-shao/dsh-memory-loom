@@ -777,7 +777,7 @@ var MemoryEngine = class MemoryEngine {
 			* and spending both slots on it is what kept every answer inside the
 			* day the question was first raised.
 			*/
-			const perTurn = [];
+			const perTurn: { row: { id: number; sessionId: string; turn: number; role: string; text: string; createdAt: number; bm25: number }; hits: number; own: Set<string>; led: boolean }[] = [];
 			const turnSeen = /* @__PURE__ */ new Set();
 			for (const one of ranked.rows) {
 				if (turnSeen.has(one.row.turn)) continue;
@@ -801,7 +801,7 @@ var MemoryEngine = class MemoryEngine {
 			* in the same evening, so there a word the seed does not carry leads.
 			* The sort is stable, so anything still equal keeps bm25 order.
 			*/
-			const picked = [];
+			const picked: { row: { id: number; sessionId: string; turn: number; role: string; text: string; createdAt: number; bm25: number } | { sessionId: string; turn: number; from: number; to: number; at: number; createdAt: number; text: string }; own: Set<string>; hits: number }[] = [];
 			/*
 			* 并进同一个指针的那些句子。声明在这里是因为下面的输出循环要用到它，
 			* 而挑选发生在上面那个分支里。

@@ -1772,7 +1772,7 @@ var MemoryStore = class {
 	* @param limit - 最多走多少行；一段长对话里翻到底没有意义。
 	* @returns 每轮一行，按 `id` 升序。
 	*/
-	turnsAfter(identityId, sessionId, afterTurn, limit) {
+	turnsAfter(identityId: string, sessionId: string, afterTurn: number, limit: number) {
 		return this.db.prepare(`
       SELECT t.turn, t."from", t."to", t.at, l.text
       FROM (

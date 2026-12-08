@@ -903,7 +903,7 @@ function isThinToken(token) {
  * @param aux - 与问句 OR 在一起、单独把某一类行拉进候选池的补充短语。
  * @returns 按内容词命中数降序、同分按 bm25 升序的候选，附命中数。
  */
-function rankQuoteRows(rows, query, aux = "") {
+function rankQuoteRows(rows: { id: number; sessionId: string; turn: number; role: string; text: string; createdAt: number; bm25: number }[], query: string, aux = "") {
 	/*
 	* 排名的词表必须和召回的表达式是同一套。
 	*
