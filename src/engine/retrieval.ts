@@ -415,7 +415,7 @@ function clockNoteOf(text, now, timeZone) {
 * @param now - the clock.
 * @returns 最晚的那句结局，找不到时 null。
 */
-function planOutcomesOf(store, identityId, now, cap = 2) {
+function planOutcomesOf(store: InstanceType<typeof MemoryStore>, identityId: string, now: number, cap = 2) {
 	/*
 	* 未收尾的计划都算，不只是过期的。
 	*
@@ -423,7 +423,7 @@ function planOutcomesOf(store, identityId, now, cap = 2) {
 	* 七月四号搬，用户六月八号就搬好了——先办成、后到期。只看 `overduePlans` 时
 	* 这一条永远进不来。两条合起来，过期的排前面。
 	*/
-	let plans = [];
+	let plans: FactRow[] = [];
 	try {
 		const seen = /* @__PURE__ */ new Set();
 		/*
@@ -441,19 +441,19 @@ function planOutcomesOf(store, identityId, now, cap = 2) {
 	} catch {
 		return [];
 	}
-	const found = [];
+	const found: { sessionId: string; turn: number; from: number; to: number; at: number; createdAt: number; text: string }[] = [];
 	const taken = /* @__PURE__ */ new Set();
 	for (const plan of plans) {
 		if (found.length >= cap) break;
 		const own = new Set(tokensOf(String(plan.text ?? "")).filter(solidToken));
 		if (own.size === 0) continue;
-		let rows = [];
+		let rows: { sessionId: string; turn: number; from: number; to: number; at: number; createdAt: number; text: string }[] = [];
 		try {
 			rows = store.turnsAfterAt(identityId, plan.createdAt, CHAIN_SCAN);
 		} catch {
 			return found;
 		}
-		let best = null;
+		let best: { sessionId: string; turn: number; from: number; to: number; at: number; createdAt: number; text: string } | null = null;
 		for (const row of rows) {
 			if (row.at - plan.createdAt > CHAIN_WINDOW) break;
 			const text = String(row.text ?? "");
