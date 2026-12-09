@@ -1161,7 +1161,7 @@ function hasTemporal(text, now, timeZone) {
 *   there and not on the single-segment path.
 * @returns the extraction, with `fromModel: true`.
 */
-function extractionFromJson(json, segment, text, aliasLimit, requireQuote) {
+function extractionFromJson(json, segment: { text: string; salience: number; valence: number; arousal: number }, text, aliasLimit, requireQuote) {
 	const factsRaw = Array.isArray(json["facts"]) ? json["facts"] : [];
 	const facts = [];
 	for (const raw of factsRaw) {
@@ -1259,7 +1259,7 @@ function extractionFromJson(json, segment, text, aliasLimit, requireQuote) {
 	};
 }
 /** Ask the model to extract one episode, with a hard timeout. */
-async function extractWithModel(deps, text, identity, segment) {
+async function extractWithModel(deps, text, identity, segment: { text: string; salience: number; valence: number; arousal: number }) {
 	if (deps.llm === void 0) return void 0;
 	if (!deps.canUseLlm(identity.id)) return void 0;
 	const aliasLimit = deps.config.consolidation.aliasCount;
@@ -1317,7 +1317,7 @@ async function extractWithModel(deps, text, identity, segment) {
 * @returns a map from batch index to extraction, missing entries for the
 *   episodes the model did not answer for.
 */
-async function extractBatchWithModel(deps, batch, identity) {
+async function extractBatchWithModel(deps, batch: { text: string; salience: number; valence: number; arousal: number }[], identity) {
 	if (deps.llm === void 0) return void 0;
 	if (!deps.canUseLlm(identity.id)) return void 0;
 	const aliasLimit = deps.config.consolidation.aliasCount;

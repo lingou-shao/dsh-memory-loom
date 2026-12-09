@@ -158,7 +158,7 @@ function readEmotion(text) {
 	salience += lengthFactor * .05;
 	salience += Math.abs(valence) * .12;
 	salience = Math.max(0, Math.min(1, salience));
-	const cues = [];
+	const cues: string[] = [];
 	if (positive > 0) cues.push("positive");
 	if (negative > 0) cues.push("negative");
 	if (intense > 0) cues.push("intensifier");
@@ -178,7 +178,7 @@ function readEmotion(text) {
 * @param model - the offline reading, when the consolidation call produced one.
 * @returns the reading consolidation stores.
 */
-function blendEmotion(rule, model) {
+function blendEmotion(rule: { salience: number; valence: number; arousal: number; cues: string[] }, model: { salience?: number; valence?: number; arousal?: number } | undefined) {
 	if (model === void 0 || model.salience === void 0) return rule;
 	return {
 		salience: Math.max(0, Math.min(1, model.salience * .75 + rule.salience * .25)),
