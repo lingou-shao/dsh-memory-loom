@@ -111,7 +111,7 @@ const INTIMACY = [
 	"never"
 ];
 /** Count case-insensitive occurrences of any phrase. */
-function countHits(text, phrases) {
+function countHits(text: string, phrases: string[]) {
 	let hits = 0;
 	for (const phrase of phrases) {
 		let from = 0;
@@ -129,7 +129,7 @@ function countHits(text, phrases) {
 * @param text - the passage, usually one turn of the conversation.
 * @returns salience plus valence/arousal, all bounded.
 */
-function readEmotion(text) {
+function readEmotion(text: string) {
 	if (text.trim().length === 0) return {
 		salience: 0,
 		valence: 0,
