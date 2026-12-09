@@ -1,11 +1,11 @@
 const SNAPSHOT_PATTERN = /^loom-\d{4}-\d{2}-\d{2}-\d{4}\.db$/u;
 /** Where snapshots live: an explicit directory, or `backups/` beside the store. */
-function backupDirFor(dbPath, configured) {
+function backupDirFor(dbPath: string, configured: string): string {
 	if (configured.length > 0) return isAbsolute(configured) ? configured : join(dirname(dbPath), configured);
 	return join(dirname(dbPath), "backups");
 }
 /** Names of the snapshots already in `dir`, oldest first (the name sorts by time). */
-function listSnapshots(dir) {
+function listSnapshots(dir: string): string[] {
 	try {
 		return readdirSync(dir).filter((name) => SNAPSHOT_PATTERN.test(name)).sort();
 	} catch {
@@ -13,7 +13,7 @@ function listSnapshots(dir) {
 	}
 }
 /** Milliseconds of the newest snapshot, or null when there is none. */
-function latestSnapshotMs(dir) {
+function latestSnapshotMs(dir: string): number | null {
 	const names = listSnapshots(dir);
 	if (names.length === 0) return null;
 	try {
@@ -31,7 +31,7 @@ function backupLastAt(store) {
 	return Number.isFinite(raw) && raw > 0 ? raw : null;
 }
 /** Keep the newest `keep` snapshots, drop the rest. */
-function pruneSnapshots(dir, keep) {
+function pruneSnapshots(dir: string, keep: number): string[] {
 	const names = listSnapshots(dir);
 	const excess = names.slice(0, Math.max(0, names.length - keep));
 	for (const name of excess) {

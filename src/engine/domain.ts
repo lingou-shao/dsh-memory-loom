@@ -272,12 +272,12 @@ const LEXICON = {
 * @param text - any text, usually a turn or an event summary.
 * @returns the strongest domain, or `other` when nothing matches.
 */
-function detectDomain(text) {
+function detectDomain(text: string) {
 	const lower = text.toLowerCase();
 	const scores = /* @__PURE__ */ new Map();
 	let total = 0;
 	for (const [domain, words] of Object.entries(LEXICON)) {
-		const hits = [];
+		const hits: string[] = [];
 		for (const word of words) if (lower.includes(word)) {
 			hits.push(word);
 			total++;
