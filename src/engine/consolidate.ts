@@ -136,7 +136,7 @@ function parseKind(value, text) {
 	return "fact";
 }
 /** Group raw rows into turns, keeping only turns that carry user text. */
-function toTurnUnits(rows) {
+function toTurnUnits(rows: L0Row[]) {
 	const byTurn = /* @__PURE__ */ new Map();
 	for (const row of rows) {
 		if (row.text.trim().length === 0) continue;
