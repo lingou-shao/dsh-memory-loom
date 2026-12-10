@@ -1548,7 +1548,7 @@ function renderMemoryBlock(result, config, timezone, now = Date.now()) {
 	for (const item of result.subjective) if (item.kind === "impression") impressionLines.push(`- ${item.text}`);
 	else if (item.kind === "diary") diaryLines.push(`- [${shortDate(item.createdAt, timezone, now, locale)}] ${item.text}`);
 	else if (item.kind === "preference") preferenceLines.push(`- ${item.text}`);
-	const blocks = [];
+	const blocks: string[] = [];
 	let used = 0;
 	const appendSection = (title, lines, cap, from = 0) => {
 		if (lines.length === 0) return from;

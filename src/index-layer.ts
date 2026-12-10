@@ -509,7 +509,7 @@ class HookIndex {
 		return lines.join("\n");
 	}
 	/** Store a curated body and link it to a hook. */
-	pack({ identityId, ref, title, text }) {
+	pack({ identityId, ref, title, text }: { identityId: string; ref?: string; title?: string; text: string }) {
 		const now = this.now();
 		const body = String(text).slice(0, this.config.maxCharsPerPack);
 		const docTitle = clip(String(title ?? "").trim() || "未命名叙事", 40);
