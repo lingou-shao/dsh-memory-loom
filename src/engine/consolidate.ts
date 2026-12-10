@@ -1373,7 +1373,7 @@ function findNeighbours(store, identityId, candidates) {
 	return map;
 }
 /** Rule judgement against neighbours. */
-function judgeWithRules(candidate, neighbours, segmentSalience) {
+function judgeWithRules(candidate: { text: string; ttl: string | null }, neighbours, segmentSalience) {
 	let best;
 	let bestScore = 0;
 	for (const fact of neighbours) {
