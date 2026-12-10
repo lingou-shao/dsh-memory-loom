@@ -2365,7 +2365,7 @@ var MemoryStore = class {
 		this.db.prepare("UPDATE jobs SET status = ?, attempts = ?, last_error = ?, next_at = ?, updated_at = ? WHERE id = ?").run(patch.status ?? asString$1(current["status"], "pending"), patch.attempts ?? asNumber$1(current["attempts"]), patch.lastError === void 0 ? typeof current["last_error"] === "string" ? current["last_error"] : null : patch.lastError, patch.nextAt ?? asNumber$1(current["next_at"]), now, id);
 	}
 	/** Record a failure that will not be retried automatically; it stays visible in the dead-letter list. */
-	deadLetter(kind, payload, error, now, dedupeKey = null) {
+	deadLetter(kind, payload, error, now, dedupeKey: string | null = null) {
 		try {
 			this.db.prepare(`
         INSERT INTO jobs (kind, payload, status, attempts, last_error, next_at, created_at, updated_at, dedupe_key)

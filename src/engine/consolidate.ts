@@ -1,3 +1,22 @@
+/**
+* 整合路径的依赖包：唯一生产者是 index.ts 里 `consolidate(sessionId)` 传给
+* `consolidateSession` 的那个对象字面量，字段类型逐个取自该字面量：
+* store/config 来自 MemoryEngine 的已声明字段，now 来自 `now(): number`，
+* llm 来自 `#llm: LlmFn | undefined`，timezone 来自 `timezoneOf(): string | null`，
+* 两个回调的形参由本接口上下文定型。
+* `signal` 只有读取方、当前没有生产者（`withTimeout` 的第三参因此恒为 undefined）。
+*/
+interface ConsolidateDeps {
+	store: InstanceType<typeof MemoryStore>;
+	config: EngineConfig;
+	now: number;
+	llm: LlmFn | undefined;
+	route: { provider?: string; model?: string };
+	timezone: string | null;
+	canUseLlm: (identityId: string) => boolean;
+	recordUsage: (identityId: string, calls: number, inputTokens: number, outputTokens: number) => void;
+	signal?: AbortSignal;
+}
 /** Run `task` with a timeout and an optional external abort signal. */
 async function withTimeout(task, ms, outer) {
 	const controller = new AbortController();
@@ -989,7 +1008,7 @@ function conditionAliases(text) {
 */
 const STATED_CONFIDENCE = .8;
 /** Rule-only extraction, used without a model or after a model failure. */
-function extractWithRules(text: string, domain: string, locale, now = Date.now(), timeZone = "UTC", priorAnchor: string | null = null) {
+function extractWithRules(text: string, domain: string, locale, now = Date.now(), timeZone: string | null = "UTC", priorAnchor: string | null = null) {
 	const reading = readEmotion(text);
 	const userPart = userTurnsOf(text);
 	const candidates = [];
@@ -1259,7 +1278,7 @@ function extractionFromJson(json, segment: { text: string; salience: number; val
 	};
 }
 /** Ask the model to extract one episode, with a hard timeout. */
-async function extractWithModel(deps, text, identity, segment: { text: string; salience: number; valence: number; arousal: number }) {
+async function extractWithModel(deps: ConsolidateDeps, text, identity, segment: { text: string; salience: number; valence: number; arousal: number }) {
 	if (deps.llm === void 0) return void 0;
 	if (!deps.canUseLlm(identity.id)) return void 0;
 	const aliasLimit = deps.config.consolidation.aliasCount;
@@ -1317,7 +1336,7 @@ async function extractWithModel(deps, text, identity, segment: { text: string; s
 * @returns a map from batch index to extraction, missing entries for the
 *   episodes the model did not answer for.
 */
-async function extractBatchWithModel(deps, batch: { text: string; salience: number; valence: number; arousal: number }[], identity) {
+async function extractBatchWithModel(deps: ConsolidateDeps, batch: { text: string; salience: number; valence: number; arousal: number }[], identity) {
 	if (deps.llm === void 0) return void 0;
 	if (!deps.canUseLlm(identity.id)) return void 0;
 	const aliasLimit = deps.config.consolidation.aliasCount;
@@ -1416,7 +1435,7 @@ function numbersOf$1(text) {
 	return text.match(/\d+/gu) ?? [];
 }
 /** Ask the model for the four judgements in one call (Q54). */
-async function judgeWithModel(deps, identity, candidates, neighbours, segmentSalience) {
+async function judgeWithModel(deps: ConsolidateDeps, identity, candidates, neighbours, segmentSalience) {
 	if (deps.llm === void 0 || !deps.canUseLlm(identity.id) || candidates.length === 0) return void 0;
 	const prompt = judgePrompt(candidates, neighbours);
 	try {
@@ -2062,7 +2081,7 @@ function worseReason(current, next) {
 * @param identityId - whose allowance.
 * @returns true when the model must not be called today.
 */
-function dailyBudgetSpent(deps, identityId) {
+function dailyBudgetSpent(deps: ConsolidateDeps, identityId) {
 	const limit = deps.config.consolidation.dailyLlmCalls;
 	if (!Number.isFinite(limit) || limit <= 0) return true;
 	try {
@@ -2078,7 +2097,7 @@ function dailyBudgetSpent(deps, identityId) {
 * @param identity - the partner the session speaks for.
 * @returns a report of what changed.
 */
-async function consolidateSession(deps, sessionId, identity) {
+async function consolidateSession(deps: ConsolidateDeps, sessionId, identity) {
 	const startedWall = Date.now();
 	const report = {
 		sessionId,
@@ -2443,7 +2462,7 @@ async function consolidateSession(deps, sessionId, identity) {
 * when the previous narrative carried the rest of the context. Without it the
 * evidence list has to stand on its own.
 */
-async function reviseNarrative(deps, identity) {
+async function reviseNarrative(deps: ConsolidateDeps, identity) {
 	if (deps.llm === void 0 || !deps.canUseLlm(identity.id)) return null;
 	const facts = deps.store.factsForIdentity(identity.id, 24).filter((fact) => fact.pinned || fact.salience >= .4);
 	const episodes = deps.store.recentEvents(identity.id, 8);
