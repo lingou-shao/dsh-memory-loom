@@ -211,13 +211,16 @@ function planItem(fact, overdue, now, nudgeGapMs) {
 	* a proposal as "has one" — which silently turned off every ask.
 	*/
 	const raw = fact.evidence?.["pendingDue"];
-	const pending = raw !== null && typeof raw === "object" && typeof raw["to"] === "number" ? {
-		from: typeof raw["from"] === "number" ? raw["from"] : null,
-		to: raw["to"],
-		precision: typeof raw["precision"] === "string" ? raw["precision"] : null,
-		phrase: typeof raw["phrase"] === "string" ? raw["phrase"] : null,
-		relation: raw["relation"] === "shift" ? "shift" : "refine"
+	/* `evidence` 是 `Record<string, unknown>`，`typeof === "object"` 只收窄到 `object`；
+	 * 用 `in` 收窄成带该键的对象后再读，语义与原 `typeof raw["to"] === "number"` 一致。 */
+	const pending = raw !== null && typeof raw === "object" && "to" in raw && typeof raw.to === "number" ? {
+		from: "from" in raw && typeof raw.from === "number" ? raw.from : null,
+		to: raw.to,
+		precision: "precision" in raw && typeof raw.precision === "string" ? raw.precision : null,
+		phrase: "phrase" in raw && typeof raw.phrase === "string" ? raw.phrase : null,
+		relation: "relation" in raw && raw.relation === "shift" ? "shift" : "refine"
 	} : null;
+	const nudgedAt = fact.nudgedAt ?? null;
 	return {
 		id: fact.id,
 		text: fact.text,
@@ -242,7 +245,7 @@ function planItem(fact, overdue, now, nudgeGapMs) {
 		* `memory_resolve(id)`, about the same plan, with no way to tell which
 		* one to answer first.
 		*/
-		nudge: overdue && pending === null && ((fact.nudgedAt ?? null) === null || (nudgeGapMs > 0 && now - fact.nudgedAt >= nudgeGapMs))
+		nudge: overdue && pending === null && (nudgedAt === null || (nudgeGapMs > 0 && now - nudgedAt >= nudgeGapMs))
 	};
 }
 /* ── 钟点规矩：「下午三点后就不喝了」 ──────────────────────────────── */
@@ -864,6 +867,7 @@ function recall(input) {
 	* 常驻块没有这个竞争：它回答的本来就是「没人问的时候该想起来什么」。一条
 	* 今天到期的承诺，正是这种东西。
 	*/
+	/* 行形状由 `quotesOnDay` 的生产者推断；空数组声明成同一形状，别让 `never[]` 漏给渲染层。 */
 	let dueQuotes = [];
 	try {
 		if (config.retrieval.dueToday && config.retrieval.dueTodayMax > 0 && typeof timeZone === "string") dueQuotes = store.quotesOnDay(identityId, now, timeZone, config.retrieval.dueTodayMax, config.retrieval.dueTodayFestive !== false);

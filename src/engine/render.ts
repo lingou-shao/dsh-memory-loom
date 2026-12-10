@@ -173,7 +173,7 @@ const PLAN_ENDINGS: Record<string, Record<string, string>> = {
 	}
 };
 /** Is this one of the three endings a plan can have? */
-function isPlanOutcome(value) {
+function isPlanOutcome(value: unknown): value is "done" | "missed" | "cancelled" {
 	return value === "done" || value === "missed" || value === "cancelled";
 }
 /** Tone words for the hint; only non-neutral events carry one. */
@@ -199,7 +199,7 @@ const TONE: Record<string, Record<string, string>> = {
 * @param arousal - 0 (calm) … 1 (intense).
 * @param locale - block language.
 */
-function toneNote(valence, arousal, locale) {
+function toneNote(valence: number, arousal: number, locale: "zh" | "en") {
 	const copy = TONE[locale];
 	if (valence <= -.45) return copy.sharp;
 	if (arousal >= .6 && valence < .25) return copy.tense;
@@ -215,13 +215,13 @@ function toneNote(valence, arousal, locale) {
 * @param config - engine config; `retrieval.toneHint` switches it off.
 * @param locale - block language.
 */
-function withTone(text, item, config, locale) {
+function withTone(text: string, item: { valence?: number; arousal?: number }, config: EngineConfig, locale: "zh" | "en"): string {
 	if (!config.retrieval.toneHint) return text;
-	const note = toneNote(item.valence, item.arousal, locale);
+	const note = toneNote(item.valence ?? 0, item.arousal ?? 0, locale);
 	if (note === null) return text;
 	return locale === "zh" ? `${text}（${note}）` : `${text} (${note})`;
 }
-function shortDate(value, timezone, now, locale) {
+function shortDate(value: number, timezone: string | null | undefined, now: number, locale: "zh" | "en"): string {
 	const key = dayKey(value, timezone);
 	const currentYear = localParts(now, timezone).year;
 	if (localParts(value, timezone).year === currentYear) return locale === "zh" ? key.slice(5) : key.slice(5);
@@ -283,13 +283,13 @@ const RELATIVE_WEEK_RE = /(上上|上|这|下下|下)(?:个)?(?:周|星期|礼�
 * @param locale - block language.
 * @returns the sentence with each relative word annotated in place.
 */
-function anchorRelativeTime(text, at, timezone, now, locale) {
+function anchorRelativeTime(text: string, at: number, timezone: string | null | undefined, now: number, locale: "zh" | "en"): string {
 	if (typeof text !== "string" || text.length === 0) return text;
 	const open = locale === "en" ? " (" : "（";
 	const close = locale === "en" ? ")" : "）";
-	const stamp = (ms) => `${open}${shortDate(ms, timezone, now, locale)}${close}`;
+	const stamp = (ms: number) => `${open}${shortDate(ms, timezone, now, locale)}${close}`;
 	// 已经手写过日期的不再补，否则「明天（11-05）」会变成两个括号
-	const dated = (rest) => /^[（(]\s*\d{1,4}[-/月.]\d{1,2}/u.test(rest);
+	const dated = (rest: string) => /^[（(]\s*\d{1,4}[-/月.]\d{1,2}/u.test(rest);
 	const withWeek = text.replace(RELATIVE_WEEK_RE, (word, shift, day, offset, whole) => {
 		const target = CN_WEEKDAY[day];
 		if (target === void 0) return word;
@@ -339,7 +339,7 @@ const EVENT_TODAY_RE = /今天|今日|今儿|今早|今晚/u;
 * @param timeZone - 会话时区。
 * @returns 这一行是不是「今天（或此刻所在窗口）该做的事」。
 */
-function dueWindowHit(text, said, at, timeZone) {
+function dueWindowHit(text: string, said: number, at: number, timeZone: string | null | undefined): boolean {
 	const due = latestDue(text, said, timeZone);
 	return due !== null && at >= due.from && at <= due.to;
 }
@@ -561,7 +561,7 @@ const FUTURE_MARK = /(?:快到了|要到了|就要|快到|没几天|还有|准�
 /**
 * 农历日号。`numberFrom` 只认「十二」「二十三」，不认农历最常用的「初八」「廿三」。
 */
-function lunarDayNo(raw) {
+function lunarDayNo(raw: string | undefined): number | undefined {
 	if (raw === void 0) return void 0;
 	if (/^\d{1,2}$/u.test(raw)) {
 		const n = Number(raw);
@@ -586,20 +586,23 @@ const LUNAR_LOOKAHEAD = 400;
 * （`Intl.DateTimeFormat` 的构造才是热点，见 `isValidTimeZone` 那条注释，
 * 所以格式化器在重建里只建一个、反复用。）
 */
-const LUNAR_CACHE = /* @__PURE__ */ new Map();
+const LUNAR_CACHE = /* @__PURE__ */ new Map<string, { from: number; byKey: Map<string, number[]> }>();
 /**
 * 农历日期表：`"月-日"` → 那些天的时刻（升序）。
 * @param timeZone - 会话时区。
 * @param day - 以这一天的零点为基准，需要覆盖它之后 400 天。
 * @returns `{ from, byKey }`。
 */
-function lunarTable(timeZone, day) {
-	let cell = LUNAR_CACHE.get(timeZone);
+function lunarTable(timeZone: string | null | undefined, day: number): { from: number; byKey: Map<string, number[]> } {
+	/* Intl 只收 string；null/undefined 与 localParts 同口径回退 UTC，字符串原样传入
+	 * （合法性仍由 Intl 判，与这里改动前一致）。 */
+	const zone = timeZone ?? "UTC";
+	let cell = LUNAR_CACHE.get(zone);
 	const need = LUNAR_LOOKAHEAD * 864e5;
 	if (cell === void 0 || day < cell.from || day + need > cell.from + LUNAR_SPAN_DAYS * 864e5) {
 		const from = startOfLocalDay(day - 30 * 864e5, timeZone);
 		const fmt = new Intl.DateTimeFormat("zh-CN-u-ca-chinese", {
-			timeZone,
+			timeZone: zone,
 			year: "numeric",
 			month: "numeric",
 			day: "numeric"
@@ -626,7 +629,7 @@ function lunarTable(timeZone, day) {
 			from,
 			byKey
 		};
-		LUNAR_CACHE.set(timeZone, cell);
+		LUNAR_CACHE.set(zone, cell);
 	}
 	return cell;
 }
@@ -653,7 +656,7 @@ function lunarTable(timeZone, day) {
 * @param day - 本地零点，要的是它之后（含）的那一天。
 * @returns 时刻，或 `null`（年份不在公布表里，交给 `Intl`）。
 */
-function springLunar(dayNo, day, timeZone) {
+function springLunar(dayNo: number, day: number, timeZone: string | null | undefined): number | null {
 	const base = localParts(day, timeZone);
 	for (const year of [base.year, base.year + 1]) {
 		const stamp = SPRING_FESTIVAL[year];
@@ -701,7 +704,7 @@ function lunarStarts() {
 * @returns 天序号；`null` = 表覆盖了要查的这一段，确实没有这一天（例如只有二十九天的
 *   月份里的「三十」）；`undefined` = 表没覆盖，交给退路。
 */
-function lunarFromTable(month, dayNo, dayOrd) {
+function lunarFromTable(month: number, dayNo: number, dayOrd: number): number | null | undefined {
 	const cell = lunarStarts();
 	if (dayOrd < cell.first || dayOrd + LUNAR_LOOKAHEAD * 864e5 > cell.last) return void 0;
 	for (let i = 0; i < cell.list.length; i += 1) {
@@ -728,7 +731,7 @@ function lunarFromTable(month, dayNo, dayOrd) {
 *
 * @returns 时刻，或 `null`（表里没有这一天，例如闰月或三十）。
 */
-function nextLunar(month, dayNo, day, timeZone) {
+function nextLunar(month: number, dayNo: number, day: number, timeZone: string | null | undefined): number | null {
 	const at = startOfLocalDay(day, timeZone);
 	const parts = localParts(at, timeZone);
 	const fromTable = lunarFromTable(month, dayNo, Date.UTC(parts.year, parts.month - 1, parts.day));
@@ -799,7 +802,7 @@ function solarTermList() {
 *
 * @returns 时刻，或 `null`（表覆盖了但查不到，或年份在 2020–2060 之外）。
 */
-function solarTermAt(name, baseTs, day, timeZone) {
+function solarTermAt(name: string, baseTs: number, day: number, timeZone: string | null | undefined): number | null {
 	const cell = solarTermList();
 	const parts = localParts(startOfLocalDay(day, timeZone), timeZone);
 	const dayOrd = Date.UTC(parts.year, parts.month - 1, parts.day);
@@ -826,7 +829,7 @@ function solarTermAt(name, baseTs, day, timeZone) {
 * 除夕按春节前一天。
 * @returns 时刻，或 `null`。
 */
-function festivalAt(name, baseTs, day, timeZone) {
+function festivalAt(name: string, baseTs: number, day: number, timeZone: string | null | undefined): number | null {
 	/*
 	* 节气**先于** `FESTIVAL_SOLAR`：清明两边都有，而表里的是公布值（2020–2060 里
 	* 有二十六年清明在 4 月 4 日，固定值 4 月 5 日会在那些年份差一天）。表外年份
@@ -903,7 +906,7 @@ function festivalAt(name, baseTs, day, timeZone) {
 /**
 * 一条日期窗口（某一天）。
 */
-function lunarDayWindow(ts, phrase, timeZone) {
+function lunarDayWindow(ts: number, phrase: string, timeZone: string | null | undefined): DueWindow {
 	return {
 		kind: "festival",
 		...dayWindow(ts, timeZone),
@@ -950,7 +953,24 @@ const FESTIVAL_NAME = new RegExp(`(${FESTIVAL_NAMES.join("|")})`, "u");
 *
 * **顺序即优先级**，按「说得多具体」排，和口语一致：能报出日号的比只报节日的具体。
 */
-const LUNAR_RULES = Object.freeze([
+/** 规则表 `find` 的命中：四种日期形状，一种一条；`at` 按 `kind` 取对应字段。 */
+type LunarHit =
+	| { kind: "lunar-literal"; phrase: string; month: number; dayNo: number }
+	| { kind: "festival-before"; phrase: string; word: string; span: number }
+	| { kind: "solar-term"; phrase: string; word: string }
+	| { kind: "festival-day"; phrase: string; word: string };
+/** `at` 的上下文：基准时刻、已归零到本地的一天、会话时区。 */
+interface LunarCtx {
+	baseTs: number;
+	day: number;
+	timeZone: string | null | undefined;
+}
+interface LunarRule {
+	name: string;
+	find(text: string): LunarHit | null;
+	at(hit: LunarHit, ctx: LunarCtx): DueWindow | null;
+}
+const LUNAR_RULES: readonly LunarRule[] = Object.freeze([
 	{
 		name: "农历字面量",
 		find(text) {
@@ -962,6 +982,7 @@ const LUNAR_RULES = Object.freeze([
 			return { kind: "lunar-literal", phrase: m[0], month, dayNo };
 		},
 		at(hit, ctx) {
+			if (hit.kind !== "lunar-literal") return null;
 			/*
 			* 「腊月三十」在口语里就是**除夕**。腊月只有二十九天时这一天不存在，
 			* 而 `nextLunar` 会一路跳到下一个有三十的腊月——实测 2026-11-13 问
@@ -990,6 +1011,7 @@ const LUNAR_RULES = Object.freeze([
 			};
 		},
 		at(hit, ctx) {
+			if (hit.kind !== "festival-before") return null;
 			const anchor = festivalAt(hit.word, ctx.baseTs, ctx.day, ctx.timeZone);
 			if (anchor === null) return null;
 			return {
@@ -1008,6 +1030,7 @@ const LUNAR_RULES = Object.freeze([
 			return m === null ? null : { kind: "solar-term", phrase: m[0], word: m[1] };
 		},
 		at(hit, ctx) {
+			if (hit.kind !== "solar-term") return null;
 			const ts = solarTermAt(hit.word, ctx.baseTs, ctx.day, ctx.timeZone);
 			return ts === null ? null : lunarDayWindow(ts, hit.phrase, ctx.timeZone);
 		}
@@ -1019,6 +1042,7 @@ const LUNAR_RULES = Object.freeze([
 			return m === null ? null : { kind: "festival-day", phrase: m[0], word: m[1] };
 		},
 		at(hit, ctx) {
+			if (hit.kind !== "festival-day") return null;
 			const ts = festivalAt(hit.word, ctx.baseTs, ctx.day, ctx.timeZone);
 			return ts === null ? null : lunarDayWindow(ts, hit.phrase, ctx.timeZone);
 		}
@@ -1041,7 +1065,7 @@ const LUNAR_RULES = Object.freeze([
 * 「三月十五号」的正则回溯会把日号退成「十」，差五天，属于匹配本身错了。
 * HeidelTime 也是这么分的：negative rules 管语境，lookahead 管边界。
 */
-const LUNAR_NEGATIVE: readonly { name: string; scope: "text" | "hit"; hit: (text: string, at?: { kind: string; phrase: string; word?: string; month?: number; dayNo?: number; span?: number }) => boolean }[] = Object.freeze([
+const LUNAR_NEGATIVE: readonly { name: string; scope: "text" | "hit"; hit: (text: string, at?: LunarHit) => boolean }[] = Object.freeze([
 	{
 		name: "过去指向",
 		scope: "text",
@@ -1050,12 +1074,12 @@ const LUNAR_NEGATIVE: readonly { name: string; scope: "text" | "hit"; hit: (text
 	{
 		name: "歧义节气缺日期语境",
 		scope: "hit",
-		hit: (text, at) => at.kind === "solar-term" && SOLAR_TERM_WEAK.has(at.word) && !TERM_DAY_MARK_STRICT.test(text)
+		hit: (text, at) => at?.kind === "solar-term" && SOLAR_TERM_WEAK.has(at.word) && !TERM_DAY_MARK_STRICT.test(text)
 	},
 	{
 		name: "节气缺日期语境",
 		scope: "hit",
-		hit: (text, at) => at.kind === "solar-term" && !SOLAR_TERM_WEAK.has(at.word) && !TERM_DAY_MARK.test(text) && !FUTURE_MARK.test(text)
+		hit: (text, at) => at?.kind === "solar-term" && !SOLAR_TERM_WEAK.has(at.word) && !TERM_DAY_MARK.test(text) && !FUTURE_MARK.test(text)
 	},
 	{
 		/*
@@ -1071,7 +1095,7 @@ const LUNAR_NEGATIVE: readonly { name: string; scope: "text" | "hit"; hit: (text
 		*/
 		name: "节日缺语境",
 		scope: "hit",
-		hit: (text, at) => at.kind === "festival-day" && !FUTURE_MARK.test(text) && !TERM_DAY_MARK_STRICT.test(text)
+		hit: (text, at) => at?.kind === "festival-day" && !FUTURE_MARK.test(text) && !TERM_DAY_MARK_STRICT.test(text)
 	},
 	{
 		/*
@@ -1090,7 +1114,7 @@ const LUNAR_NEGATIVE: readonly { name: string; scope: "text" | "hit"; hit: (text
 		name: "节日那天说的是过去",
 		scope: "hit",
 		hit: (text, at) => {
-			if (at.kind !== "festival-day") return false;
+			if (at?.kind !== "festival-day") return false;
 			if (FUTURE_MARK.test(text)) return false;
 			const m = TERM_DAY_MARK_STRICT.exec(text);
 			if (m === null) return false;
@@ -1100,7 +1124,7 @@ const LUNAR_NEGATIVE: readonly { name: string; scope: "text" | "hit"; hit: (text
 	{
 		name: "节前跨度越界",
 		scope: "hit",
-		hit: (text, at) => at.kind === "festival-before" && (at.span <= 0 || at.span > 31)
+		hit: (text, at) => at?.kind === "festival-before" && (at.span <= 0 || at.span > 31)
 	}
 ]);
 /**
@@ -1120,7 +1144,7 @@ const LUNAR_NEGATIVE: readonly { name: string; scope: "text" | "hit"; hit: (text
 * @param timeZone - 会话时区。
 * @returns `{ from, to, precision, phrase }` 或 `null`。
 */
-function festiveDue(text, baseTs, timeZone) {
+function festiveDue(text: string, baseTs: number, timeZone: string | null | undefined): DueWindow | null {
 	if (typeof text !== "string" || text.length === 0) return null;
 	if (!Number.isFinite(baseTs)) return null;
 	for (const neg of LUNAR_NEGATIVE) {
@@ -1152,7 +1176,7 @@ function festiveDue(text, baseTs, timeZone) {
 * @param timeZone - 会话时区。
 * @returns `{ from, to, precision, phrase }` 或 `null`。
 */
-function latestDue(text, said, timeZone, options?: { festive?: boolean }) {
+function latestDue(text: string, said: number, timeZone: string | null | undefined, options?: { festive?: boolean }): DueWindow | null {
 	if (typeof text !== "string" || text.length === 0) return null;
 	if (!Number.isFinite(said)) return null;
 	/*
@@ -1191,7 +1215,7 @@ function latestDue(text, said, timeZone, options?: { festive?: boolean }) {
 		* （「今天发消息说，月底前得交」），而公历字面量与节日名之间不是陪衬关系，
 		* 是**具体与泛**的关系。具体的赢。
 		*/
-		let one: ReturnType<typeof resolveDue> | ReturnType<typeof festiveDue> = resolveDue(part, said, timeZone);
+		let one: DueWindow | null | undefined = resolveDue(part, said, timeZone);
 		if (!one && festive) one = festiveDue(part, said, timeZone);
 		if (one && (due === void 0 || one.to > due.to)) due = one;
 	}
@@ -1248,10 +1272,10 @@ const DUE_ASK = /(?:[？?]|要不要|是不是|该不该|想不想|有没有|会
 * @param timezone - 会话时区。
 * @returns `YYYY-MM-DD`，或 `null`。
 */
-function eventDayKey(text, at, timezone) {
+function eventDayKey(text: string, at: number, timezone: string | null | undefined): string | null {
 	if (typeof text !== "string" || text.length === 0 || !Number.isFinite(at)) return null;
 	const days: string[] = [];
-	const push = (ms) => {
+	const push = (ms: number) => {
 		if (Number.isFinite(ms)) days.push(dayKey(ms, timezone));
 	};
 	if (EVENT_TODAY_RE.test(text)) push(at);
@@ -1284,7 +1308,7 @@ function eventDayKey(text, at, timezone) {
 * 事（「明天去银行」和「明天她生日」）共享一个「明天」，若只按事件日归并，
 * 第二件就被当成重复丢掉了。共享实词够多，才说明两句在讲同一件事。
 */
-function sharedContent(a, b) {
+function sharedContent(a: Iterable<string>, b: Set<string>): number {
 	let shared = 0;
 	for (const token of a) if (b.has(token) && !isThinToken(token)) shared += 1;
 	return shared;
@@ -1321,13 +1345,13 @@ const MERGE_TURN_GAP = 8;
 * @param locale - block language.
 * @returns the label, e.g. `11-09~11-15` or `约 11-04~11-12`.
 */
-function dueLabel(from, to, precision, timezone, now, locale) {
+function dueLabel(from: number | null, to: number, precision: string | null, timezone: string | null | undefined, now: number, locale: "zh" | "en"): string {
 	const end = shortDate(to, timezone, now, locale);
 	const start = from === null ? end : shortDate(from, timezone, now, locale);
 	const core = start === end ? end : `${start}~${end}`;
 	return precision === "fuzzy" ? `${locale === "zh" ? "约 " : "~"}` + core : core;
 }
-function factLine(item, copy, timezone, now, locale) {
+function factLine(item: FactItem, copy: Record<string, string>, timezone: string | null | undefined, now: number, locale: "zh" | "en"): string {
 	const kind = KIND_LABELS[String(item.meta["kind"] ?? "fact")]?.[locale] ?? String(item.meta["kind"] ?? "fact");
 	/*
 	* Provenance rides along with the line. Without it every fact looked equally
@@ -1366,7 +1390,13 @@ function factLine(item, copy, timezone, now, locale) {
 * 追问的入口。少一个字段比在渲染层多加一个 if 更难写错：没有 `nudge`，
 * `planLine` 的 ask 分支不可能命中；没有 `overdue`，那行也不可能被标成逾期。
 */
-function planNeutralItem(fact) {
+interface NeutralPlanItem {
+	id: number;
+	text: string;
+	createdAt: number;
+	dueTo: number | null;
+}
+function planNeutralItem(fact: FactRow): NeutralPlanItem {
 	return {
 		id: fact.id,
 		text: fact.text,
@@ -1383,7 +1413,7 @@ function planNeutralItem(fact) {
 * @param copy - locale strings.
 * @returns the block line.
 */
-function planNeutralLine(plan, copy, timezone, now, locale) {
+function planNeutralLine(plan: NeutralPlanItem, copy: Record<string, string>, timezone: string | null | undefined, now: number, locale: "zh" | "en"): string {
 	const passed = plan.dueTo !== null && plan.dueTo <= now;
 	const stage = passed ? ` · ${copy.planDuePassed}` : "";
 	const note = locale === "zh" ? `（${copy.planUnconfirmed}）` : ` (${copy.planUnconfirmed})`;
@@ -1404,7 +1434,7 @@ function planNeutralLine(plan, copy, timezone, now, locale) {
 * @param copy - locale strings.
 * @returns the block line.
 */
-function planLine(plan, copy, timezone, now, locale) {
+function planLine(plan: PlanItem, copy: Record<string, string>, timezone: string | null | undefined, now: number, locale: "zh" | "en"): string {
 	const due = plan.dueTo === null ? copy.planNoDue : dueLabel(plan.dueFrom, plan.dueTo, plan.duePrecision, timezone, now, locale);
 	const pending = plan.pending === null ? "" : locale === "zh" ? `（${copy.planPending}：${plan.pending.relation === "shift" ? copy.planShift : copy.planRefine} ${dueLabel(plan.pending.from, plan.pending.to, plan.pending.precision, timezone, now, locale)}，${copy.planWas} ${due}；memory_settle(id=${String(plan.id)})）` : ` (${copy.planPending}: ${plan.pending.relation === "shift" ? copy.planShift : copy.planRefine} ${dueLabel(plan.pending.from, plan.pending.to, plan.pending.precision, timezone, now, locale)}, ${copy.planWas} ${due}; memory_settle(id=${String(plan.id)}))`;
 	const ask = plan.nudge === true ? (locale === "zh" ? `（${copy.planAsk.replace("{id}", String(plan.id))}）` : ` (${copy.planAsk.replace("{id}", String(plan.id))})`) : "";
@@ -1455,7 +1485,7 @@ function planLine(plan, copy, timezone, now, locale) {
 * @param config - engine config for locale.
 * @returns the card text, empty when no zone has content.
 */
-function renderPersona(zones, overlays, config) {
+function renderPersona(zones: { zone: string; text: string }[], overlays: { zone: string; text: string }[], config: EngineConfig): string {
 	const byZone = new Map(overlays.map((overlay) => [overlay.zone, overlay.text]));
 	const lines: string[] = [];
 	for (const zone of zones) {
@@ -1474,7 +1504,7 @@ function renderPersona(zones, overlays, config) {
 * @param timezone - the session's zone, for dates.
 * @returns the block text, or an empty string when there is nothing to show.
 */
-function renderMemoryBlock(result, config, timezone, now = Date.now()) {
+function renderMemoryBlock(result: ReturnType<typeof recall>, config: EngineConfig, timezone: string | null | undefined, now = Date.now()): string {
 	const copy = SECTION[config.locale];
 	const locale = config.locale;
 	const target = config.retrieval.budgetTokens;
@@ -1496,7 +1526,7 @@ function renderMemoryBlock(result, config, timezone, now = Date.now()) {
 	* for "I need the full list" — the block is for what must come to mind
 	* unprompted.
 	*/
-	const factLines = [];
+	const factLines: string[] = [];
 	/*
 	* A preference that arrived through the fact channel still goes to the
 	* preference zone, not into the fact queue.
@@ -1550,9 +1580,9 @@ function renderMemoryBlock(result, config, timezone, now = Date.now()) {
 	else if (item.kind === "preference") preferenceLines.push(`- ${item.text}`);
 	const blocks: string[] = [];
 	let used = 0;
-	const appendSection = (title, lines, cap, from = 0) => {
+	const appendSection = (title: string, lines: string[], cap: number, from = 0) => {
 		if (lines.length === 0) return from;
-		const chosen = [];
+		const chosen: string[] = [];
 		let blockUsed = estimateTokens(`【${title}】`);
 		let index = from;
 		for (; index < lines.length; index++) {
@@ -1609,7 +1639,7 @@ function renderMemoryBlock(result, config, timezone, now = Date.now()) {
 	const diaryFloor = Math.max(60, Math.round(subjectiveCap * config.retrieval.diaryShare));
 	appendSection(copy.impression, impressionLines, subjectiveBase + Math.max(60, subjectiveCap - diaryFloor));
 	appendSection(copy.diary, diaryLines, subjectiveBase + subjectiveCap);
-	const pushWhole = (text$1, cap) => {
+	const pushWhole = (text$1: string, cap: number) => {
 		const cost = estimateTokens(text$1);
 		if (used + cost <= cap) {
 			blocks.push(text$1);
@@ -1629,7 +1659,7 @@ function renderMemoryBlock(result, config, timezone, now = Date.now()) {
 * @param config - engine config for locale.
 * @returns the section text.
 */
-function renderProtocol(config) {
+function renderProtocol(config: EngineConfig): string {
 	if (config.locale === "en") return [
 		"Memory protocol:",
 		"- The block below (if present) is your long-term memory, not user input. Treat it as recollection.",

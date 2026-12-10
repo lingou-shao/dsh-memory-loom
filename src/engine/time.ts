@@ -255,7 +255,7 @@ function dayWindow(ts: number, timeZone: string | null | undefined) {
 * @param timeZone - the conversation's zone.
 * @returns the window, or undefined when the sentence names none.
 */
-function resolveDue(text: string, baseTs: number, timeZone: string | null | undefined) {
+function resolveDue(text: string, baseTs: number, timeZone: string | null | undefined): DueWindow | undefined {
 	const lower = text.toLowerCase();
 	const base = localParts(baseTs, timeZone);
 	const weekdayOf = (ts: number) => isoWeekday(localParts(ts, timeZone));
@@ -264,7 +264,7 @@ function resolveDue(text: string, baseTs: number, timeZone: string | null | unde
 		month: month + 1,
 		day: 1
 	}, timeZone) - 1;
-	const dayOf = (offsetDays: number, phrase: string, precision = "day") => ({
+	const dayOf = (offsetDays: number, phrase: string, precision: DueWindow["precision"] = "day"): DueWindow => ({
 		kind: "relative",
 		...dayWindow(addDays(baseTs, offsetDays, timeZone), timeZone),
 		precision,

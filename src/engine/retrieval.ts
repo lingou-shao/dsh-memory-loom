@@ -41,6 +41,29 @@ type ScoredItem =
 	| { kind: "impression"; id: string; text: string; similarity: number; strength: number; emotion: number; layerPenalty: number; expiryFactor: number; conflictFactor: number; score: number; createdAt: number; salience: number; status: "active"; possiblyStale: false; meta: ImpressionItemMeta }
 	| { kind: "diary"; id: number; text: string; similarity: number; strength: number; emotion: number; layerPenalty: number; expiryFactor: number; conflictFactor: number; score: number; createdAt: number; salience: number; status: "active"; possiblyStale: false; meta: DiaryItemMeta }
 	| { kind: "preference"; id: number; text: string; similarity: number; strength: number; emotion: number; layerPenalty: number; expiryFactor: number; conflictFactor: number; score: number; createdAt: number; salience: number; status: "active"; possiblyStale: false; meta: PreferenceItemMeta };
+type FactItem = Extract<ScoredItem, { kind: "fact" }>;
+type EventItem = Extract<ScoredItem, { kind: "event" }>;
+/** `planItem` 的返回形状：渲染层 `planLine` 的入参。`pending` 是待确认的改期，
+ *  `nudge` 是「现在该问一句」的开关；两者都不与 `overdue` 同义（见 planItem 注释）。 */
+interface PlanItem {
+	id: number;
+	text: string;
+	overdue: boolean;
+	dueFrom: number | null;
+	dueTo: number | null;
+	duePrecision: string | null;
+	phrase: string | null;
+	pending: {
+		from: number | null;
+		to: number;
+		precision: string | null;
+		phrase: string | null;
+		relation: "shift" | "refine";
+	} | null;
+	createdAt: number;
+	salience: number;
+	nudge: boolean;
+}
 const NEGATIONS = /(?:不|没|别|勿|未|\bnever\b|\bnot\b|\bno\b)/iu;
 /*
 * 含否定字、却不表否定的固定搭配。
@@ -173,7 +196,7 @@ function normalize(raw, top) {
 	if (!(top > 0)) return 0;
 	return Math.max(0, Math.min(1, raw / top));
 }
-function scoreFact(fact, similarity, config, now, possiblyStale): ScoredItem {
+function scoreFact(fact, similarity, config, now, possiblyStale): FactItem {
 	const decay = strength({
 		base: fact.base,
 		stability: fact.stability,
@@ -247,20 +270,23 @@ function scoreFact(fact, similarity, config, now, possiblyStale): ScoredItem {
 * @param overdue - whether its deadline already passed.
 * @returns the plan in block-ready shape.
 */
-function planItem(fact, overdue, now, nudgeGapMs) {
+function planItem(fact: FactRow, overdue: boolean, now: number, nudgeGapMs: number): PlanItem {
 	/*
 	* Normalise once. `evidence["pendingDue"]` is `undefined` when absent, not
 	* `null`, so testing the raw value with `=== null` reads every plan without
 	* a proposal as "has one" — which silently turned off every ask.
 	*/
 	const raw = fact.evidence?.["pendingDue"];
-	const pending = raw !== null && typeof raw === "object" && typeof raw["to"] === "number" ? {
-		from: typeof raw["from"] === "number" ? raw["from"] : null,
-		to: raw["to"],
-		precision: typeof raw["precision"] === "string" ? raw["precision"] : null,
-		phrase: typeof raw["phrase"] === "string" ? raw["phrase"] : null,
-		relation: raw["relation"] === "shift" ? "shift" : "refine"
+	/* `evidence` 是 `Record<string, unknown>`，`typeof === "object"` 只收窄到 `object`；
+	 * 用 `in` 收窄成带该键的对象后再读，语义与原 `typeof raw["to"] === "number"` 一致。 */
+	const pending: PlanItem["pending"] = raw !== null && typeof raw === "object" && "to" in raw && typeof raw.to === "number" ? {
+		from: "from" in raw && typeof raw.from === "number" ? raw.from : null,
+		to: raw.to,
+		precision: "precision" in raw && typeof raw.precision === "string" ? raw.precision : null,
+		phrase: "phrase" in raw && typeof raw.phrase === "string" ? raw.phrase : null,
+		relation: "relation" in raw && raw.relation === "shift" ? "shift" : "refine"
 	} : null;
+	const nudgedAt = fact.nudgedAt ?? null;
 	return {
 		id: fact.id,
 		text: fact.text,
@@ -285,7 +311,7 @@ function planItem(fact, overdue, now, nudgeGapMs) {
 		* `memory_resolve(id)`, about the same plan, with no way to tell which
 		* one to answer first.
 		*/
-		nudge: overdue && pending === null && ((fact.nudgedAt ?? null) === null || (nudgeGapMs > 0 && now - fact.nudgedAt >= nudgeGapMs))
+		nudge: overdue && pending === null && (nudgedAt === null || (nudgeGapMs > 0 && now - nudgedAt >= nudgeGapMs))
 	};
 }
 /* ── 钟点规矩：「下午三点后就不喝了」 ──────────────────────────────── */
@@ -590,14 +616,14 @@ function recall(input) {
 	const topFactRaw = factHits.filter((hit) => hit.viaFts).reduce((best, hit) => Math.max(best, hit.raw), 0);
 	const topEventRaw = eventHits.filter((hit) => hit.viaFts).reduce((best, hit) => Math.max(best, hit.raw), 0);
 
-	const facts: ScoredItem[] = [];
+	const facts: FactItem[] = [];
 	for (const { fact, raw, viaFts, relaxed } of factHits) {
 		const base = viaFts ? normalize(raw, topFactRaw) * (relaxed ? relaxPenalty : 1) : raw;
 		const scored = scoreFact(fact, fact.pinned ? Math.max(base, .45) : base, config, now, match !== void 0 && detectConflict(query, fact.text));
 		if (scored.score >= config.retrieval.minScore || fact.pinned) facts.push(scored);
 	}
 	facts.sort((a, b) => b.score - a.score);
-	const events: Extract<ScoredItem, { kind: "event" }>[] = [];
+	const events: EventItem[] = [];
 	for (const { event, raw, viaFts, relaxed } of eventHits) {
 		const similarity = viaFts ? normalize(raw, topEventRaw) * (relaxed ? relaxPenalty : 1) : raw;
 		const decay = strength({
@@ -652,13 +678,13 @@ function recall(input) {
 	* quietly rots in the database. Overdue first — that is the half with news
 	* in it.
 	*/
-	const plans = [];
+	const plans: PlanItem[] = [];
 	/*
 	* 主体未确认的行单独一栏。它们带着「记录存在」的信息价值（删了要能看见），
 	* 但既不是用户的义务、也不是助手的承诺，所以只能中性陈列：不排进计划区、
 	* 不带「已到期」、不给 ask、不写 `nudged_at`。
 	*/
-	const neutralPlans = [];
+	const neutralPlans: NeutralPlanItem[] = [];
 	const seenPlans = /* @__PURE__ */ new Set();
 	try {
 		const maxPlans = config.retrieval.maxPlans;
@@ -907,7 +933,8 @@ function recall(input) {
 	* 常驻块没有这个竞争：它回答的本来就是「没人问的时候该想起来什么」。一条
 	* 今天到期的承诺，正是这种东西。
 	*/
-	let dueQuotes = [];
+	/* 行形状由 `quotesOnDay` 的生产者推断；空数组声明成同一形状，别让 `never[]` 漏给渲染层。 */
+	let dueQuotes: ReturnType<InstanceType<typeof MemoryStore>["quotesOnDay"]> = [];
 	try {
 		if (config.retrieval.dueToday && config.retrieval.dueTodayMax > 0 && typeof timeZone === "string") dueQuotes = store.quotesOnDay(identityId, now, timeZone, config.retrieval.dueTodayMax, config.retrieval.dueTodayFestive !== false);
 	} catch {
@@ -950,8 +977,8 @@ function recall(input) {
 		query,
 		identityId,
 		sessionId,
-		facts: selected.filter((item) => item.kind === "fact"),
-		events: selected.filter((item) => item.kind === "event"),
+		facts: selected.filter((item): item is FactItem => item.kind === "fact"),
+		events: selected.filter((item): item is EventItem => item.kind === "event"),
 		subjective,
 		plans,
 		neutralPlans,
