@@ -667,7 +667,7 @@ function arc02Body(store, identityId: string, ref: unknown): BodyEnvelope {
 		ok: false,
 		reason: `A${id} 的原文不完整（${rows.length}/${expected} 条），不再返回`
 	};
-	const parts = [];
+	const parts: string[] = [];
 	let pointers = 0;
 	for (const event of rows) {
 		if (asString$1(event["fidelity"], ARCHIVE_EXACT) !== ARCHIVE_EXACT) return {

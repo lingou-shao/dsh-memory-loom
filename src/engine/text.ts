@@ -97,7 +97,7 @@ const GENERIC_ALIASES = new Set([
 * @returns the accepted aliases, deduplicated, in the given order.
 */
 function cleanAliases(input: unknown, limit = 3) {
-	const accepted = [];
+	const accepted: string[] = [];
 	if (limit <= 0 || !Array.isArray(input)) return accepted;
 	for (const raw of input) {
 		if (typeof raw !== "string") continue;
@@ -124,7 +124,7 @@ function aliasColumn(input: unknown, limit = 3) {
 * @returns the token list, duplicates preserved (FTS wants term frequency).
 */
 function tokensOf(text: string) {
-	const tokens = [];
+	const tokens: string[] = [];
 	for (const match of text.matchAll(CJK_RUN)) {
 		const chars = [...match[0]];
 		for (let index = 0; index < chars.length - 1; index++) tokens.push(`${chars[index]}${chars[index + 1]}`);
@@ -290,7 +290,7 @@ const SPEAKER_LABEL = /^\s*(?:用户|助手|user|assistant)\s*[:：]\s*/iu;
 */
 function quoteFragments(quote: unknown) {
 	if (typeof quote !== "string") return [];
-	const parts = [];
+	const parts: string[] = [];
 	for (const raw of quote.split(/…|\.{3,}|\n/u)) {
 		const key = quoteKey(raw.replace(SPEAKER_LABEL, ""));
 		if (key.length >= 4) parts.push(key);
@@ -316,7 +316,7 @@ function locateSpeakers(rows: unknown, quote: unknown) {
 		role: row.role,
 		key: quoteKey(row.text)
 	})).filter((row) => row.key.length > 0);
-	const hits = [];
+	const hits: { id: number; role: string }[] = [];
 	let covered = 0;
 	let total = 0;
 	for (const part of parts) {
@@ -651,7 +651,7 @@ function overlapHit(store: InstanceType<typeof MemoryStore>, identityId: string,
 */
 function rareTokenHit(store: InstanceType<typeof MemoryStore>, identityId: string, query: string, text: string) {
 	const own = new Set(tokensOf(String(text ?? "")).filter(solidToken));
-	const shared = [];
+	const shared: string[] = [];
 	for (const token of new Set(tokensOf(query))) {
 		if (!solidToken(token) || !own.has(token)) continue;
 		shared.push(token);
@@ -843,7 +843,7 @@ const IDENTITY_SAY = [
 * @returns 空格分开的补充短语；没有对应属性时是空串。
 */
 function identitySay(query: string) {
-	const parts = [];
+	const parts: string[] = [];
 	for (const row of IDENTITY_SAY) if (row.ask.test(query)) parts.push(row.say);
 	return parts.join(" ");
 }

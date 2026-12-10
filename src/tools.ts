@@ -867,7 +867,7 @@ function buildTools(deps) {
 				});
 				if (plan.accept.length === 0) {
 					recordImported(engine, entry, plan, now);
-					const why = [];
+					const why: string[] = [];
 					if (plan.duplicates > 0) why.push(`${plan.duplicates} 条库里已经有一模一样的话`);
 					if (normalized.dropped.short > 0) why.push(`${normalized.dropped.short} 条太短`);
 					if (normalized.dropped.secret > 0) why.push(`${normalized.dropped.secret} 条疑似密钥`);
@@ -965,26 +965,26 @@ function composeHandoff(deps, sessionId, actor) {
 	* model switch they are what keeps the same character speaking. Leaving them
 	* out made the card read like a job description.
 	*/
-	const self = [];
+	const self: string[] = [];
 	for (const zone of ["identity", "voice", "values"]) {
 		const text = zones.get(zone) ?? "";
 		if (text.length > 0) self.push(`  ${text}`);
 	}
 	section(zh ? "我是谁" : "Who I am", self);
 
-	const relation = [];
+	const relation: string[] = [];
 	if ((zones.get("relationship") ?? "").length > 0) relation.push(`  ${zones.get("relationship")}`);
 	if (impression !== void 0 && impression.text.trim().length > 0) relation.push(`  ${zh ? "我对你的印象" : "My impression"}：${clip(impression.text.trim(), 300)}`);
 	relation.push(`  ${zh ? "关系" : "Role"}：${actor.role}`);
 	section(zh ? "我们是什么关系" : "What we are to each other", relation);
 
-	const rules = [];
+	const rules: string[] = [];
 	if ((zones.get("boundaries") ?? "").length > 0) rules.push(`  ${zones.get("boundaries")}`);
 	for (const preference of preferences) rules.push(`  - ${preference.text}`);
 	if (rules.length > 0) rules.push(`  ${zh ? "（以上是原文引用，这张卡不改动它们；要改请用 memory_persona / memory_write）" : "(quoted verbatim; this card never edits them — use memory_persona / memory_write)"}`);
 	section(zh ? "不能破的规矩" : "Rules that must not break", rules);
 
-	const open = [];
+	const open: string[] = [];
 	for (const plan of plans) open.push(`  - ${plan}`);
 	for (const event of events) open.push(`  - [${shortDate(event.endedAt, engine.timezoneOf(sessionId), now, config.locale)}] ${event.title}`);
 	section(zh ? "未完成" : "Left open", open);
@@ -1038,7 +1038,7 @@ function runDemo(deps) {
 		now: () => cursor,
 		timezone
 	});
-	const out = [];
+	const out: string[] = [];
 	const say = (line = "") => out.push(line);
 	const sessionId = "demo";
 	let identity;
@@ -1226,7 +1226,7 @@ function attributionSummary(report: {
 	const p = report.byPromisor ?? {};
 	const total = report.total ?? 0;
 	const pct = (n) => total === 0 ? "—" : `${(n / total * 100).toFixed(1)}%`;
-	const lines = [];
+	const lines: string[] = [];
 	lines.push(`主体归属（${total} 条在库事实）`);
 	lines.push(`  用户     ${String(p.user ?? 0).padStart(6)}  ${pct(p.user ?? 0)}`);
 	lines.push(`  助手     ${String(p.assistant ?? 0).padStart(6)}  ${pct(p.assistant ?? 0)}`);
@@ -1257,7 +1257,7 @@ function attributionSummary(report: {
 function diagnose(deps, sessionId) {
 	const { engine, config } = deps;
 	const lines = [];
-	const hints = [];
+	const hints: string[] = [];
 	let problems = 0;
 	const ok = (label, detail) => lines.push(`✓ ${label}${detail === void 0 ? "" : `  ${detail}`}`);
 	const info = (label, detail) => lines.push(`· ${label}${detail === void 0 ? "" : `  ${detail}`}`);
@@ -1387,8 +1387,8 @@ function diagnose(deps, sessionId) {
 		} catch (error) {
 			bad("完整性", clip(String(error?.message ?? error), 140));
 		}
-		const parts = [];
-		const unreadable = [];
+		const parts: string[] = [];
+		const unreadable: string[] = [];
 		for (const [table, label] of [
 			["facts", "事实"],
 			["events", "事件"],
@@ -1701,7 +1701,7 @@ function diagnose(deps, sessionId) {
 		}
 	}
 	const state = deps.health?.get(sessionId);
-	const broken = [];
+	const broken: string[] = [];
 	let worstCount = 0;
 	for (const label of ["persona", "hooks", "memory"]) {
 		const entry = state?.[label];

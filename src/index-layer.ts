@@ -496,7 +496,7 @@ class HookIndex {
 	*/
 	rangeText(from, to) {
 		const rows = this.db.prepare("SELECT role, text, created_at, timezone FROM l0 WHERE id >= ? AND id <= ? ORDER BY id").all(from, to) as unknown as L0RangeRow[];
-		const lines = [];
+		const lines: string[] = [];
 		let lastDay = "";
 		for (const row of rows) {
 			if (row.role === "assistant" && !this.config.includeAssistant) continue;

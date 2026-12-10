@@ -70,7 +70,7 @@ function parseOneObject(text) {
 * @returns the top-level object substrings.
 */
 function jsonObjectsIn(text) {
-	const out = [];
+	const out: string[] = [];
 	let depth = 0;
 	let start = -1;
 	let inString = false;
@@ -358,7 +358,7 @@ function extractBatchPrompt(texts, locale, names, aliasCount = 0) {
 
 const JUDGE_SYSTEM = "你是一个记忆冲突判定器。你只输出 JSON，不输出任何解释。";
 function judgePrompt(candidates, neighbors) {
-	const lines = [];
+	const lines: string[] = [];
 	candidates.forEach((candidate, index) => {
 		lines.push(`候选 ${index}: ${candidate.text}`);
 		const related = neighbors.get(index) ?? [];
@@ -571,7 +571,7 @@ const SELF_ASK = [
 */
 function selfSlotAttrs(query) {
 	if (!/(?:我|咱|俺)/u.test(query)) return [];
-	const out = [];
+	const out: string[] = [];
 	for (const row of SELF_ASK) if (row.ask.test(query)) out.push(row.attr);
 	return out;
 }
@@ -617,7 +617,7 @@ const KIN_PLURAL = [
 * @returns the subject names the text names, in table order.
 */
 function kinSubjectsOf(text) {
-	const out = [];
+	const out: string[] = [];
 	for (const group of KIN_PLURAL) {
 		if (!group.forms.some((form) => text.includes(form))) continue;
 		for (const subject of group.subjects) if (!out.includes(subject)) out.push(subject);
@@ -665,7 +665,7 @@ const KIN_ASK = [
 */
 function kinSlotAttrs(query) {
 	if (kinSubjectsOf(query).length === 0) return [];
-	const out = [];
+	const out: string[] = [];
 	for (const row of KIN_ASK) if (row.ask.test(query)) out.push(row.attr);
 	return out;
 }
@@ -853,7 +853,7 @@ function slotFromModel(record, text) {
 function userTurnsOf(text) {
 	const raw = String(text ?? "");
 	if (!raw.includes("用户：")) return raw;
-	const said = [];
+	const said: string[] = [];
 	let fromUser = false;
 	for (const line of raw.split("\n")) {
 		if (line.startsWith("用户：")) {
@@ -990,7 +990,7 @@ const RULE_MARK = /(只有|除了|以后|要是|如果|除非|只要|平时|通�
 * @returns the sibling surface forms the row is currently unreachable by.
 */
 function conditionAliases(text) {
-	const out = [];
+	const out: string[] = [];
 	for (const group of CONDITION_GROUPS) {
 		if (!group.some((form) => text.includes(form))) continue;
 		for (const form of group) if (!text.includes(form)) out.push(form);
@@ -1502,7 +1502,7 @@ const THIN_NUMERAL = new Set([
 */
 function numbersIn(text) {
 	const source = String(text);
-	const out = [];
+	const out: number[] = [];
 	for (const match of source.matchAll(/\d+/gu)) out.push(Number(match[0]));
 	for (const match of source.matchAll(/[零〇一二两三四五六七八九十]+/gu)) {
 		const run = match[0];

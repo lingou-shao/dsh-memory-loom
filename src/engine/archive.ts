@@ -487,7 +487,7 @@ function archiveVerify(store, options: { sessionId?: string; digestCap?: number;
 	let seqMin: number | null = null;
 	let seqMax: number | null = null;
 	let missing = 0;
-	const missingRanges = [];
+	const missingRanges: { from: number; to: number }[] = [];
 	for (const id of sessions) {
 		const rows = db.prepare("SELECT seq FROM arc_event WHERE session_id = ? ORDER BY seq").all(id);
 		if (rows.length === 0) continue;
@@ -512,7 +512,7 @@ function archiveVerify(store, options: { sessionId?: string; digestCap?: number;
 	const cap = options.digestCap ?? 5000;
 	const digestRows = db.prepare(`SELECT seq, type, time, ignorable, body, digest FROM arc_event${where} ORDER BY session_id, seq LIMIT ?`).all(...params, cap + 1);
 	const checked = Math.min(digestRows.length, cap);
-	const mismatched = [];
+	const mismatched: number[] = [];
 	for (const row of digestRows.slice(0, checked)) {
 		const expected = archiveDigestOf(asString$1(row["type"]), asNumber$1(row["seq"]), asNumber$1(row["time"]), asNumber$1(row["ignorable"]), asString$1(row["body"]));
 		if (expected !== asString$1(row["digest"])) mismatched.push(asNumber$1(row["seq"]));

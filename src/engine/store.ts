@@ -1185,7 +1185,7 @@ var MemoryStore = class {
 		}
 		const named = (values) => {
 			const hits = [...values].filter((name) => name.length >= 2 && query.includes(name)).sort((a, b) => b.length - a.length);
-			const kept = [];
+			const kept: string[] = [];
 			for (const name of hits) if (!kept.some((longer) => longer.includes(name))) kept.push(name);
 			return kept;
 		};

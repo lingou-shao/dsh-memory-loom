@@ -504,7 +504,7 @@ function intakeTextOf(raw) {
 /** The tag list inside a foreign record, split from a string or copied from an array. */
 function intakeTagsOf(raw) {
 	if (typeof raw !== "object" || raw === null) return [];
-	const out = [];
+	const out: string[] = [];
 	for (const field of INTAKE_TAG_FIELDS) {
 		const value = raw[field];
 		const parts = Array.isArray(value) ? value : typeof value === "string" ? value.split(/[,，;；\s|]+/u) : [];
@@ -1063,7 +1063,7 @@ function renderIntakePreview(input) {
 		lines.push(`  按类型：${intakeSpread(plan.accept, (row) => row.kind)}`);
 		lines.push(`  按领域：${intakeSpread(plan.accept, (row) => row.domain)}`);
 	}
-	const skipped = [];
+	const skipped: string[] = [];
 	if (read.note.length > 0) skipped.push(read.note);
 	if (plan.duplicates > 0) skipped.push(`重复 ${plan.duplicates} 条（库里已经有一模一样的话）`);
 	if (dropped.short > 0) skipped.push(`太短 ${dropped.short} 条`);

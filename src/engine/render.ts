@@ -1250,7 +1250,7 @@ const DUE_ASK = /(?:[？?]|要不要|是不是|该不该|想不想|有没有|会
 */
 function eventDayKey(text, at, timezone) {
 	if (typeof text !== "string" || text.length === 0 || !Number.isFinite(at)) return null;
-	const days = [];
+	const days: string[] = [];
 	const push = (ms) => {
 		if (Number.isFinite(ms)) days.push(dayKey(ms, timezone));
 	};
@@ -1457,7 +1457,7 @@ function planLine(plan, copy, timezone, now, locale) {
 */
 function renderPersona(zones, overlays, config) {
 	const byZone = new Map(overlays.map((overlay) => [overlay.zone, overlay.text]));
-	const lines = [];
+	const lines: string[] = [];
 	for (const zone of zones) {
 		const text = (byZone.get(zone.zone) ?? zone.text).trim();
 		if (text.length === 0) continue;
@@ -1512,7 +1512,7 @@ function renderMemoryBlock(result, config, timezone, now = Date.now()) {
 	*
 	* Same question as the zone's: what must come to mind without being asked.
 	*/
-	const earlyPreferences = [];
+	const earlyPreferences: string[] = [];
 	for (const item of result.facts) {
 		if (item.meta["kind"] === "plan") continue;
 		if (planIds.has(String(item.id))) continue;
@@ -1542,8 +1542,8 @@ function renderMemoryBlock(result, config, timezone, now = Date.now()) {
 	*/
 	const dueLines = (result.dueQuotes ?? []).map((one) => `- [${copy.dueTodayTag}] ${clip(String(one.text ?? ""), 120)}`);
 	const eventLines = result.events.map((item) => withTone(`- [${shortDate(item.createdAt, timezone, now, locale)}] ${item.text}`, item, config, locale));
-	const impressionLines = [];
-	const diaryLines = [];
+	const impressionLines: string[] = [];
+	const diaryLines: string[] = [];
 	const preferenceLines = [...earlyPreferences];
 	for (const item of result.subjective) if (item.kind === "impression") impressionLines.push(`- ${item.text}`);
 	else if (item.kind === "diary") diaryLines.push(`- [${shortDate(item.createdAt, timezone, now, locale)}] ${item.text}`);
