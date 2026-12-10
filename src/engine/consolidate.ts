@@ -989,7 +989,7 @@ function conditionAliases(text) {
 */
 const STATED_CONFIDENCE = .8;
 /** Rule-only extraction, used without a model or after a model failure. */
-function extractWithRules(text: string, domain, locale, now = Date.now(), timeZone = "UTC", priorAnchor = null) {
+function extractWithRules(text: string, domain: string, locale, now = Date.now(), timeZone = "UTC", priorAnchor: string | null = null) {
 	const reading = readEmotion(text);
 	const userPart = userTurnsOf(text);
 	const candidates = [];
