@@ -291,7 +291,7 @@ function planItem(fact, overdue, now, nudgeGapMs) {
 /* ── 钟点规矩：「下午三点后就不喝了」 ──────────────────────────────── */
 
 /** 中文数字（含「十二」「二十三」）。不认识就返回 null，宁可不认。 */
-const CN_DIGITS = {
+const CN_DIGITS: Record<string, number> = {
 	"零": 0,
 	"一": 1,
 	"二": 2,
@@ -597,7 +597,7 @@ function recall(input) {
 		if (scored.score >= config.retrieval.minScore || fact.pinned) facts.push(scored);
 	}
 	facts.sort((a, b) => b.score - a.score);
-	const events: ScoredItem[] = [];
+	const events: Extract<ScoredItem, { kind: "event" }>[] = [];
 	for (const { event, raw, viaFts, relaxed } of eventHits) {
 		const similarity = viaFts ? normalize(raw, topEventRaw) * (relaxed ? relaxPenalty : 1) : raw;
 		const decay = strength({

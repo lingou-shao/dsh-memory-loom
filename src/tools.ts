@@ -47,7 +47,7 @@ function dateOf(deps, sessionId, at) {
 */
 function renameParameters(parameters: ParameterSchemaSpec, prefix: string) {
 	if (prefix === DEFAULT_TOOL_PREFIX) return parameters;
-	const out = {};
+	const out: ParameterSchemaSpec = {};
 	for (const [key, spec] of Object.entries(parameters)) out[key] = typeof spec.description === "string" ? {
 		...spec,
 		description: renameToolNames(spec.description, prefix)

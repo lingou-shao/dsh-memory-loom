@@ -1007,12 +1007,23 @@ function conditionAliases(text) {
 * `unconfirmedBelow` 那条线只留给模型那一路自己报低分的事实。
 */
 const STATED_CONFIDENCE = .8;
+/** One fact candidate the rule path proposed, before judgements are applied. */
+interface RuleCandidate {
+	text: string;
+	kind: string;
+	quote: string;
+	ttl: string | null;
+	confidence: number;
+	aliases: string[];
+	aliasLimit: number;
+	slot: { subject: string; attr: string; value: string | null } | undefined;
+}
 /** Rule-only extraction, used without a model or after a model failure. */
 function extractWithRules(text: string, domain: string, locale: EngineConfig["locale"], now = Date.now(), timeZone: string | null = "UTC", priorAnchor: string | null = null) {
 	const reading = readEmotion(text);
 	const userPart = userTurnsOf(text);
-	const candidates = [];
-	const seen = [];
+	const candidates: RuleCandidate[] = [];
+	const seen: string[] = [];
 	let anchor = priorAnchor;
 	let anchorAt = -1;
 	let sentenceIndex = -1;
@@ -2036,7 +2047,7 @@ function narrativeEvidence(store) {
 * Kept next to the counter that produces them so a new reason cannot be added
 * on one side and print as a raw identifier on the other.
 */
-const DEGRADE_LABEL = {
+const DEGRADE_LABEL: Record<string, string> = {
 	budget: "模型配额用尽",
 	model: "模型调用失败",
 	judge: "判断层降级"
@@ -2052,7 +2063,7 @@ const DEGRADE_LABEL = {
 * 「配额用尽」 is the one that changes what the user should do, and the others
 * are consequences of it or of a single bad call.
 */
-const DEGRADE_RANK = {
+const DEGRADE_RANK: Record<string, number> = {
 	judge: 1,
 	model: 2,
 	budget: 3
@@ -2135,7 +2146,7 @@ async function consolidateSession(deps: ConsolidateDeps, sessionId, identity: Id
 		* worse — the failure looked like the plugin forgetting, not like the
 		* budget ending.
 		*/
-		degradeReasons: {},
+		degradeReasons: {} as Record<string, number>,
 		errors: [],
 		durationMs: 0
 	};
@@ -2253,7 +2264,7 @@ async function consolidateSession(deps: ConsolidateDeps, sessionId, identity: Id
 			}
 			const judgements = extraction.facts.map((candidate, index) => modelJudgements?.[index] ?? judgeWithRules(candidate, neighbours.get(index) ?? [], extraction.emotion.salience));
 			const correction = correctionMarker(segment.text);
-			const factIds = [];
+			const factIds: number[] = [];
 			extraction.facts.forEach((candidate, index) => {
 				const judgement = judgements[index];
 				const applied = applyCandidate({

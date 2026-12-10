@@ -815,7 +815,7 @@ function writeIntake(deps, plan, plugin, now) {
 	const { engine, config } = deps;
 	const store = engine.store;
 	const identity = store.ensureMaster(MASTER_ID, config.ownerName, now);
-	const byKind = {};
+	const byKind: Record<string, number> = {};
 	let preferences = 0;
 	let deferred = 0;
 	for (const row of plan.accept) {

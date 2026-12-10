@@ -138,7 +138,7 @@ function addDays(ts: number, days: number, timeZone: string | null | undefined) 
 		second: parts.second
 	}, timeZone);
 }
-const CN_NUMERALS = {
+const CN_NUMERALS: Record<string, number> = {
 	一: 1,
 	二: 2,
 	两: 2,
@@ -175,7 +175,7 @@ function numberFrom(raw: string | undefined) {
 function isoWeekday(parts: { weekday: number }) {
 	return parts.weekday === 0 ? 7 : parts.weekday;
 }
-const CN_WEEKDAY = {
+const CN_WEEKDAY: Record<string, number> = {
 	一: 1,
 	二: 2,
 	三: 3,
@@ -185,7 +185,7 @@ const CN_WEEKDAY = {
 	日: 7,
 	天: 7
 };
-const EN_WEEKDAY = {
+const EN_WEEKDAY: Record<string, number> = {
 	monday: 1,
 	tuesday: 2,
 	wednesday: 3,

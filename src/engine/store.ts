@@ -963,9 +963,9 @@ var MemoryStore = class {
       WHERE identity_id = ? AND status IN ('active', 'superseded')
       GROUP BY kind, promisor, basis
     `).all(identityId);
-		const byPromisor = {};
-		const byKind = {};
-		const byBasis = {};
+		const byPromisor: Record<string, number> = {};
+		const byKind: Record<string, { total: number; user: number; assistant: number; unknown: number }> = {};
+		const byBasis: Record<string, { total: number; user: number; unknown: number }> = {};
 		let total = 0;
 		for (const row of rows) {
 			const n = asNumber$1(row["n"]);
@@ -996,7 +996,7 @@ var MemoryStore = class {
 		const attributed = byPromisor["user"] ?? 0;
 		const prefs = this.db.prepare("SELECT COUNT(*) AS n, SUM(CASE WHEN source_l0 IS NULL THEN 1 ELSE 0 END) AS without_source FROM preferences WHERE identity_id = ? AND active = 1").get(identityId);
 		const audit = this.db.prepare("SELECT action, COUNT(*) AS n FROM audit WHERE actor = ? AND action IN ('plan.resolve', 'due.accept', 'due.reject', 'attribution.refuse.resolve', 'attribution.refuse.settle', 'attribution.defer.preference') GROUP BY action").all(identityId);
-		const stateChanges = {};
+		const stateChanges: Record<string, number> = {};
 		for (const row of audit) stateChanges[String(row["action"])] = asNumber$1(row["n"]);
 		return {
 			identityId,

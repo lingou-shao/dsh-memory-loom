@@ -1587,7 +1587,7 @@ var MemoryEngine = class MemoryEngine {
 			reason: "resolved",
 			outcome: fact.outcome
 		};
-		const pending = fact.evidence?.["pendingDue"];
+		const pending = fact.evidence?.["pendingDue"] as Record<string, unknown> | null | undefined;
 		if (pending === null || typeof pending !== "object" || typeof pending["to"] !== "number") return {
 			settled: false,
 			reason: "none"

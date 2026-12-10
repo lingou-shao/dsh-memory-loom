@@ -1,4 +1,4 @@
-const KIND_LABELS = {
+const KIND_LABELS: Record<string, Record<string, string>> = {
 	fact: {
 		zh: "事实",
 		en: "fact"
@@ -20,7 +20,7 @@ const KIND_LABELS = {
 		en: "relationship"
 	}
 };
-const ZONE_LABELS = {
+const ZONE_LABELS: Record<string, Record<string, string>> = {
 	identity: {
 		zh: "身份",
 		en: "identity"
@@ -42,7 +42,7 @@ const ZONE_LABELS = {
 		en: "relationship"
 	}
 };
-const SECTION = {
+const SECTION: Record<string, Record<string, string>> = {
 	zh: {
 		header: "长期记忆",
 		facts: "关于你（事实）",
@@ -155,7 +155,7 @@ const SECTION = {
 *
 * `said` is what the tool replies with; tools answer in Chinese only.
 */
-const PLAN_ENDINGS = {
+const PLAN_ENDINGS: Record<string, Record<string, string>> = {
 	done: {
 		zh: "已办成",
 		en: "done",
@@ -177,7 +177,7 @@ function isPlanOutcome(value) {
 	return value === "done" || value === "missed" || value === "cancelled";
 }
 /** Tone words for the hint; only non-neutral events carry one. */
-const TONE = {
+const TONE: Record<string, Record<string, string>> = {
 	zh: {
 		sharp: "语气偏冲",
 		tense: "语气急切",
@@ -350,7 +350,7 @@ function dueWindowHit(text, said, at, timeZone) {
 * 不是数字，所以要一张表。闰月查不到，直接跳过那三十天：把「闰六月」当成六月，
 * 会让一个闰月的节日提前一整年出现，比少认一次更糟。
 */
-const LUNAR_MONTH_NO = {
+const LUNAR_MONTH_NO: Record<string, number | undefined> = {
 	正月: 1,
 	一月: 1,
 	二月: 2,
@@ -370,7 +370,7 @@ const LUNAR_MONTH_NO = {
 /**
 * 农历节日的 `[月, 日]`。除夕是「腊月最后一天」，二十九、三十都可能是，单独处理。
 */
-const FESTIVAL_LUNAR = {
+const FESTIVAL_LUNAR: Record<string, [number, number] | undefined> = {
 	春节: [1, 1],
 	过年: [1, 1],
 	元宵: [1, 15],
@@ -389,7 +389,7 @@ const FESTIVAL_LUNAR = {
 * 之外的别的东西。「十一」**没有**加——它在语料里是「十一月」的开头，
 * 认成国庆会把「十一月十五」整个读错。
 */
-const FESTIVAL_SOLAR = {
+const FESTIVAL_SOLAR: Record<string, [number, number] | undefined> = {
 	元旦: [1, 1],
 	清明: [4, 5],
 	劳动节: [5, 1],
@@ -407,7 +407,7 @@ const FESTIVAL_SOLAR = {
 *
 * 表外的年份退回 `Intl`（可能在月界差一天）。这张表是公布的日期，不是算出来的。
 */
-const SPRING_FESTIVAL = {
+const SPRING_FESTIVAL: Record<string, string | undefined> = {
 	2023: "01-22",
 	2024: "02-10",
 	2025: "01-29",
@@ -439,7 +439,7 @@ const SPRING_FESTIVAL = {
 /* 农历月首（公布值，香港天文台），2020–2060。
  * 由 .github/scripts/fetch-lunar-table.mjs 生成，别手改。
  * 格式：「月号:MMDD」，空格分隔，闰月加后缀 L。 */
-const LUNAR_MONTH_STARTS = {
+const LUNAR_MONTH_STARTS: Record<string, string> = {
 	2020: "1:0125 2:0223 3:0324 4:0423 4L:0523 5:0621 6:0721 7:0819 8:0917 9:1017 10:1115 11:1215",
 	2021: "12:0113 1:0212 2:0313 3:0412 4:0512 5:0610 6:0710 7:0808 8:0907 9:1006 10:1105 11:1204",
 	2022: "12:0103 1:0201 2:0303 3:0401 4:0501 5:0530 6:0629 7:0729 8:0827 9:0926 10:1025 11:1124 12:1223",
@@ -501,7 +501,7 @@ const LUNAR_MONTH_STARTS = {
  * 由 .github/scripts/fetch-solar-terms.mjs 生成，别手改。
  * 每天一个 MMDD，空格分隔，顺序固定为 SOLAR_TERM_NAMES。 */
 const SOLAR_TERM_NAMES = ["小寒", "大寒", "立春", "雨水", "惊蛰", "春分", "清明", "谷雨", "立夏", "小满", "芒种", "夏至", "小暑", "大暑", "立秋", "处暑", "白露", "秋分", "寒露", "霜降", "立冬", "小雪", "大雪", "冬至"];
-const SOLAR_TERMS = {
+const SOLAR_TERMS: Record<string, string> = {
 	2020: "0106 0120 0204 0219 0305 0320 0404 0419 0505 0520 0605 0621 0706 0722 0807 0822 0907 0922 1008 1023 1107 1122 1207 1221",
 	2021: "0105 0120 0203 0218 0305 0320 0404 0420 0505 0521 0605 0621 0707 0722 0807 0823 0907 0923 1008 1023 1107 1122 1207 1221",
 	2022: "0105 0120 0204 0219 0305 0320 0405 0420 0505 0521 0606 0621 0707 0723 0807 0823 0907 0923 1008 1023 1107 1122 1207 1222",
@@ -570,7 +570,7 @@ function lunarDayNo(raw) {
 	const chu = /^初([一二三四五六七八九十])$/u.exec(raw);
 	if (chu !== null) return numberFrom(chu[1]);
 	const nian = /^廿([一二三四五六七八九])$/u.exec(raw);
-	if (nian !== null) return 20 + numberFrom(nian[1]);
+	if (nian !== null) return 20 + numberFrom(nian[1])!;
 	if (raw === "廿") return 20;
 	const plain = numberFrom(raw);
 	return plain !== void 0 && plain >= 1 && plain <= 30 ? plain : void 0;
@@ -1191,7 +1191,7 @@ function latestDue(text, said, timeZone, options?: { festive?: boolean }) {
 		* （「今天发消息说，月底前得交」），而公历字面量与节日名之间不是陪衬关系，
 		* 是**具体与泛**的关系。具体的赢。
 		*/
-		let one = resolveDue(part, said, timeZone);
+		let one: ReturnType<typeof resolveDue> | ReturnType<typeof festiveDue> = resolveDue(part, said, timeZone);
 		if (!one && festive) one = festiveDue(part, said, timeZone);
 		if (one && (due === void 0 || one.to > due.to)) due = one;
 	}

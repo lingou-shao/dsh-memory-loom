@@ -468,7 +468,7 @@ function archiveVerify(store, options: { sessionId?: string; digestCap?: number;
 	const where = sessionId === null ? "" : " WHERE session_id = ?";
 	const and = sessionId === null ? " WHERE " : " AND ";
 	const totals = db.prepare(`SELECT COUNT(*) AS n, COALESCE(SUM(body_bytes), 0) AS bytes FROM arc_event${where}`).get(...params);
-	const fidelity = {
+	const fidelity: Record<string, number> = {
 		exact: 0,
 		truncated: 0,
 		unserializable: 0
