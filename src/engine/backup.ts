@@ -26,7 +26,7 @@ function latestSnapshotMs(dir: string): number | null {
 * When the last snapshot was taken, as recorded in the store. Null for a store
 * written before this key existed (callers then fall back to the file time).
 */
-function backupLastAt(store) {
+function backupLastAt(store: InstanceType<typeof MemoryStore>) {
 	const raw = Number(store.getMeta("backup.lastAt") ?? 0);
 	return Number.isFinite(raw) && raw > 0 ? raw : null;
 }
@@ -56,7 +56,16 @@ function pruneSnapshots(dir: string, keep: number): string[] {
 *
 * @returns the snapshot path, or null when the last one is still fresh.
 */
-function snapshotStore(deps) {
+function snapshotStore(deps: {
+	db: DatabaseSync;
+	dir: string;
+	now: number;
+	timezone: string | null;
+	everyHours: number;
+	hasContent: boolean;
+	lastAt: number | null;
+	record?: (ms: number) => void;
+}) {
 	const { db, dir, now, timezone, everyHours, hasContent, lastAt, record } = deps;
 	if (!hasContent) return null;
 	/* 记录只在快照文件还在时才算数：用户把 `backups/` 删了、或者换了备份目录，

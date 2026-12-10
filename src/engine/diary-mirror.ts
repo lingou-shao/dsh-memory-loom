@@ -13,7 +13,7 @@
 * @param dir - the configured sub-folder; absolute values are honoured as-is.
 * @returns the folder to write into, or `null` when the mirror is off.
 */
-function diaryMirrorRoot(dbPath, dir) {
+function diaryMirrorRoot(dbPath: string, dir: string): string | null {
 	const trimmed = dir.trim();
 	if (trimmed.length === 0 || dbPath === ":memory:") return null;
 	try {
@@ -23,7 +23,7 @@ function diaryMirrorRoot(dbPath, dir) {
 	}
 }
 /** `HH:MM` in the deployment zone, falling back to the host clock. */
-function clockIn(ts, timezone) {
+function clockIn(ts: number, timezone: string | null | undefined): string {
 	if (timezone !== null && timezone !== void 0 && isValidTimeZone(timezone)) {
 		const parts = localParts(ts, timezone);
 		return `${String(parts.hour).padStart(2, "0")}:${String(parts.minute).padStart(2, "0")}`;
@@ -38,7 +38,7 @@ function clockIn(ts, timezone) {
 * @param locale - block language.
 * @param timezone - deployment zone, for the timestamps.
 */
-function renderDiaryDay(dayKeyValue, rows, locale, timezone) {
+function renderDiaryDay(dayKeyValue: string, rows: { id: number; entry: string; createdAt: number; name: string }[], locale: "zh" | "en", timezone: string | null | undefined): string {
 	const zh = locale === "zh";
 	const lines = [zh ? `# 日记 ${dayKeyValue}` : `# Diary ${dayKeyValue}`, ""];
 	const groups = /* @__PURE__ */ new Map();

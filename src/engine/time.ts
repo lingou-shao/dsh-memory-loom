@@ -255,7 +255,7 @@ function dayWindow(ts: number, timeZone: string | null | undefined) {
 * @param timeZone - the conversation's zone.
 * @returns the window, or undefined when the sentence names none.
 */
-function resolveDue(text, baseTs: number, timeZone: string | null | undefined) {
+function resolveDue(text: string, baseTs: number, timeZone: string | null | undefined) {
 	const lower = text.toLowerCase();
 	const base = localParts(baseTs, timeZone);
 	const weekdayOf = (ts: number) => isoWeekday(localParts(ts, timeZone));
@@ -448,14 +448,14 @@ function resolveDue(text, baseTs: number, timeZone: string | null | undefined) {
 		from: startOfLocalDay(addDays(nextMonday, 7, timeZone), timeZone),
 		to: endOfLocalDay(addDays(nextMonday, 13, timeZone), timeZone),
 		precision: "week",
-		phrase: text.match(/下下(?:个)?(?:周|星期|礼拜)/u)[0]
+		phrase: text.match(/下下(?:个)?(?:周|星期|礼拜)/u)![0]
 	};
 	if (/下(?:个)?(?:周|星期|礼拜)|next week/iu.test(lower)) return {
 		kind: "relative",
 		from: startOfLocalDay(nextMonday, timeZone),
 		to: endOfLocalDay(addDays(nextMonday, 6, timeZone), timeZone),
 		precision: "week",
-		phrase: /next week/iu.test(lower) ? "next week" : text.match(/下(?:个)?(?:周|星期|礼拜)/u)[0]
+		phrase: /next week/iu.test(lower) ? "next week" : text.match(/下(?:个)?(?:周|星期|礼拜)/u)![0]
 	};
 	if (/这(?:个)?(?:周|星期|礼拜)|本(?:周|星期)|this week/iu.test(lower)) return {
 		kind: "relative",

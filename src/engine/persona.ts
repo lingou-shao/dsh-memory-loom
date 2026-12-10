@@ -1,5 +1,17 @@
+/** `writePersona` 的入参：引擎补 store/now，工具补 zone/text/source/identityId。 */
+interface PersonaWriteInput {
+	store: InstanceType<typeof MemoryStore>;
+	now: number;
+	zone: string;
+	text: string;
+	source: "ai" | "master";
+	identityId: string;
+	overlay?: boolean;
+	evidenceIds?: unknown[];
+	confirmUnlock?: boolean;
+}
 /** The zones shipped with a fresh store. */
-function defaultZones(now) {
+function defaultZones(now: number) {
 	return [
 		{
 			zone: "identity",
@@ -44,7 +56,7 @@ function defaultZones(now) {
 	];
 }
 /** Install the preset zones the first time the store opens. */
-function seedPersona(store, now) {
+function seedPersona(store: InstanceType<typeof MemoryStore>, now: number) {
 	if (store.personaZones().length > 0) return;
 	for (const zone of defaultZones(now)) store.upsertPersonaZone(zone);
 }
@@ -53,7 +65,7 @@ function seedPersona(store, now) {
 * @param input - the requested change.
 * @returns whether it was applied, and why not when refused.
 */
-function writePersona(input) {
+function writePersona(input: PersonaWriteInput) {
 	const { store, now, zone, text, source, identityId } = input;
 	const trimmed = text.trim();
 	if (trimmed.length === 0) return {
@@ -89,7 +101,7 @@ function writePersona(input) {
 			zone
 		};
 	}
-	const base = existing;
+	const base = existing!;
 	if (input.overlay === true) {
 		if (source === "ai" && (base.editableBy === "master" || base.editableBy === "none")) return {
 			ok: false,
@@ -153,7 +165,7 @@ function writePersona(input) {
 * @param locked - desired state.
 * @param confirmed - the master's second confirmation, required to unlock.
 */
-function setLock(store, now, zone, locked, confirmed) {
+function setLock(store: InstanceType<typeof MemoryStore>, now: number, zone: string, locked: boolean, confirmed: boolean) {
 	const existing = store.personaZone(zone);
 	if (existing === void 0) return {
 		ok: false,

@@ -6,7 +6,7 @@ const DEDUP_SWEEP_DAYS = 30;
 * @param deps - store, config, clock and pending access counts.
 * @returns a report of the changes.
 */
-function runMaintenance(deps) {
+function runMaintenance(deps: { store: InstanceType<typeof MemoryStore>; config: EngineConfig; now: number; pendingAccess: Map<number, number> }) {
 	const { store, config, now, pendingAccess } = deps;
 	const report: {
 		expired: number;
@@ -145,11 +145,11 @@ function runMaintenance(deps) {
 	return report;
 }
 /** Merge near-duplicate facts inside the recent, high-risk region. */
-function sweepDuplicates(store, now) {
+function sweepDuplicates(store: InstanceType<typeof MemoryStore>, now: number) {
 	let merged = 0;
 	for (const identity of store.listIdentities()) {
 		const facts = store.factsForIdentity(identity.id, 200);
-		const duplicates = [];
+		const duplicates: [number, number][] = [];
 		for (let left = 0; left < facts.length; left++) for (let right = left + 1; right < facts.length; right++) {
 			const a = facts[left];
 			const b = facts[right];

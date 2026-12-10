@@ -1,3 +1,5 @@
+import type { Logger } from "@deepseek-ai/cordis";
+import type { ToolDefinition } from "@deepseek-ai/dsh-tools";
 /**
 * 只读评测里仍然放行的工具。
 *
@@ -52,7 +54,7 @@ function testModeOf(config: ConfigT): "ingest" | "eval" {
 * @param config - 已经过 schema 的插件配置（就地修改）。
 * @param logger - 插件日志。
 */
-function enterTestMode(config, logger) {
+function enterTestMode(config: ConfigT, logger: Logger) {
 	const mode = testModeOf(config);
 	const configured = config.testMode.path.trim();
 	if (mode === "eval") {
@@ -113,7 +115,7 @@ function enterTestMode(config, logger) {
 * @param prefix - 配置的 `toolPrefix`。
 * @returns 同名同 schema、`execute` 只回一句拒绝的定义。
 */
-function testReadOnlyTool(definition, prefix: string) {
+function testReadOnlyTool(definition: ToolDefinition, prefix: string) {
 	return {
 		...definition,
 		execute: async () => renameToolNames(`memory-loom 处于测试评测模式（testMode.mode="eval"）：${definition.name} 会改动记忆，本次调用被拒绝。读取请用 memory_search / memory_expand / memory_episodes。要建库或回放，把 testMode.mode 设为 "ingest"；这不会影响产品常态——testMode.enabled=false 时一切照常读写。`, prefix)

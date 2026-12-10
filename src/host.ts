@@ -1,11 +1,11 @@
 /** Failure text that consolidation can catch without parsing. */
 var LlmUnavailableError = class extends Error {
-	constructor(message) {
+	constructor(message: string) {
 		super(message);
 		this.name = "LlmUnavailableError";
 	}
 };
-function preferenceOf(config): { provider: string | null; model: string | null } {
+function preferenceOf(config: ConfigT): { provider: string | null; model: string | null } {
 	return {
 		provider: config.consolidation.provider.length > 0 ? config.consolidation.provider : null,
 		model: config.consolidation.model.length > 0 ? config.consolidation.model : null
@@ -17,7 +17,7 @@ function preferenceOf(config): { provider: string | null; model: string | null }
 * @param config - plugin config, for the configured fallback route.
 * @returns a bridge whose `complete` never resolves without text.
 */
-function createLlmBridge(ctx, config: ConfigT): {
+function createLlmBridge(ctx: Context, config: ConfigT): {
 	complete: LlmFn;
 	available: () => boolean;
 	resolve: (preference?: { provider?: string; model?: string }) => Promise<{ provider: string; model: string } | undefined>;
@@ -40,7 +40,7 @@ function createLlmBridge(ctx, config: ConfigT): {
 			continue;
 		}
 	};
-	const resolve = async (preference) => {
+	const resolve = async (preference?: { provider?: string; model?: string }) => {
 		const provider = preference?.provider ?? configured.provider ?? void 0;
 		const model = preference?.model ?? configured.model ?? void 0;
 		if (provider !== void 0 && model !== void 0 && provider.length > 0 && model.length > 0) return {
@@ -67,7 +67,7 @@ function createLlmBridge(ctx, config: ConfigT): {
 			}
 		}
 	};
-	const complete = async (request) => {
+	const complete = async (request: LlmRequest) => {
 		const llm = service();
 		if (llm === void 0) throw new LlmUnavailableError("memory-loom: no llm service is registered");
 		const route = await resolve({
