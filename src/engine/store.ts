@@ -2297,7 +2297,7 @@ var MemoryStore = class {
     `).get(input.claimantSession, input.claimantIdentity, input.claimedIdentity, input.displayName, input.platform, input.platformUserId, input.evidence, input.now)["id"]);
 	}
 	/** Claims, newest first, optionally filtered by status. */
-	claims(status) {
+	claims(status?: string) {
 		return (status === void 0 ? this.db.prepare("SELECT * FROM identity_claims ORDER BY created_at DESC").all() : this.db.prepare("SELECT * FROM identity_claims WHERE status = ? ORDER BY created_at DESC").all(status)).map((row) => ({
 			id: asNumber$1(row["id"]),
 			claimantSession: asString$1(row["claimant_session"]),

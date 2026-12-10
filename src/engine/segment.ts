@@ -1,5 +1,52 @@
+/** 一段的输入单元：一个用户轮及其助手回复的聚合（`toTurnUnits` 的唯一产形）。 */
+interface SegmentUnit {
+	id: number;
+	lastId: number;
+	turn: number;
+	text: string;
+	createdAt: number;
+	salience: number;
+	valence: number;
+	arousal: number;
+	domain: string;
+}
+/** 分段阈值，逐项来自 `config.segmentation`。 */
+interface SegmentConfig {
+	gapMinutes: number;
+	hardTopicJaccard: number;
+	softSalience: number;
+	softDelta: number;
+	microTopicJaccard: number;
+	microSalience: number;
+	minSecondary: number;
+}
+/** 动态上界的样本窗口，来自 `consolidate` 的近期段长统计。 */
+interface SegmentContext {
+	recentSegmentTurns?: number[];
+	totalTurnsSoFar?: number;
+	sampleK?: number;
+	sampleM?: number;
+}
+/** `makeSegment` 的产物；索引与时间戳都是闭区间两端。 */
+interface Segment {
+	fromIndex: number;
+	toIndex: number;
+	turnFrom: number;
+	turnTo: number;
+	l0From: number;
+	l0To: number;
+	startedAt: number;
+	endedAt: number;
+	salience: number;
+	valence: number;
+	arousal: number;
+	domain: string;
+	reason: string;
+	secondary: boolean;
+	text: string;
+}
 /** Median of a numeric list; 0 for an empty list. */
-function median(values) {
+function median(values: number[]): number {
 	if (values.length === 0) return 0;
 	const sorted = [...values].sort((a, b) => a - b);
 	const middle = Math.floor(sorted.length / 2);
@@ -11,7 +58,7 @@ function median(values) {
 * @param config - segmentation knobs.
 * @returns the bound and whether its sample was large enough to trust.
 */
-function dynamicBound(context, config) {
+function dynamicBound(context: SegmentContext, config: SegmentConfig): { bound: number; sampleInsufficient: boolean; reason: string } {
 	const recent = (context.recentSegmentTurns ?? []).slice(-(context.sampleK ?? 20));
 	const totalTurns = context.totalTurnsSoFar ?? 0;
 	const sampleM = context.sampleM ?? 100;
@@ -24,14 +71,14 @@ function dynamicBound(context, config) {
 		reason: sampleInsufficient ? `样本不足（${totalTurns}/${sampleM} 轮），使用下限 ${config.minSecondary}` : `近期事件中位数 ${raw.toFixed(1)} 轮，取 ${bound}`
 	};
 }
-function makeSegment(units, fromIndex, toIndex, reason, secondary) {
+function makeSegment(units: SegmentUnit[], fromIndex: number, toIndex: number, reason: string, secondary: boolean): Segment {
 	const first = units[fromIndex];
 	const last = units[toIndex];
 	let salience = 0;
 	let valenceSum = 0;
 	let arousalSum = 0;
 	const domains = /* @__PURE__ */ new Map();
-	const texts = [];
+	const texts: string[] = [];
 	for (let index = fromIndex; index <= toIndex; index++) {
 		const unit = units[index];
 		salience = Math.max(salience, unit.salience);
@@ -67,15 +114,15 @@ function makeSegment(units, fromIndex, toIndex, reason, secondary) {
 	};
 }
 /** Topic coherence of two adjacent segments: Jaccard of their text. */
-function coherence(left, right) {
+function coherence(left: Segment, right: Segment): number {
 	return jaccard(left.text, right.text);
 }
 /** Emotional-arc continuity of two adjacent segments, in [0,1]. */
-function arc(left, right) {
+function arc(left: Segment, right: Segment): number {
 	return 1 - Math.min(1, Math.abs(left.salience - right.salience));
 }
 /** Merge two adjacent segments and recompute their aggregate fields. */
-function mergePair(units, left, right) {
+function mergePair(units: SegmentUnit[], left: Segment, right: Segment): Segment {
 	const merged = makeSegment(units, left.fromIndex, right.toIndex, left.reason, left.secondary || right.secondary);
 	merged.salience = Math.max(left.salience, right.salience);
 	const weightLeft = left.toIndex - left.fromIndex + 1;
@@ -91,7 +138,7 @@ function mergePair(units, left, right) {
 * @param context - recent history used for the dynamic bound.
 * @returns the segments plus the bound that produced them.
 */
-function segmentTurns(units, config, context = {}) {
+function segmentTurns(units: SegmentUnit[], config: SegmentConfig, context: SegmentContext = {}): { segments: Segment[]; bound: number; sampleInsufficient: boolean; boundReason: string } {
 	if (units.length === 0) {
 		const { bound: bound$1, sampleInsufficient: sampleInsufficient$1, reason: reason$1 } = dynamicBound(context, config);
 		return {
@@ -141,13 +188,13 @@ function segmentTurns(units, config, context = {}) {
 			reason: "absolute"
 		});
 	}
-	const firstLevel = [];
+	const firstLevel: Segment[] = [];
 	for (let position = 0; position < boundaries.length; position++) {
 		const start = boundaries[position];
 		const end = boundaries[position + 1];
 		const toIndex = end === void 0 ? units.length - 1 : end.index - 1;
 		if (toIndex < start.index) continue;
-		const blocks = [{
+		const blocks: { from: number; to: number; reason: string }[] = [{
 			from: start.index,
 			to: toIndex,
 			reason: start.reason

@@ -1,4 +1,32 @@
 const DAY_MS$1 = 864e5;
+/** `claimIdentity` 的入参：引擎补 store/now/session，工具补 claimant/name/evidence。 */
+interface ClaimInput {
+	store: InstanceType<typeof MemoryStore>;
+	now: number;
+	sessionId: string;
+	claimant: IdentityRow;
+	displayName: string;
+	platform?: string | null;
+	platformUserId?: string | null;
+	evidence?: string;
+}
+/** `reviewClaim` 的入参：主人对一条待审认领的裁决。 */
+interface ReviewClaimInput {
+	store: InstanceType<typeof MemoryStore>;
+	now: number;
+	claimId: number;
+	approve: boolean;
+	note?: string;
+}
+/** `requestDeletion` 的入参；`actor` 是审计里的执行者 id（工具传字符串）。 */
+interface EraseInput {
+	store: InstanceType<typeof MemoryStore>;
+	config: EngineConfig;
+	identity: IdentityRow;
+	actor: string;
+	now: number;
+	keepFacts?: boolean;
+}
 /**
 * The identity a session speaks for, creating the session binding on first use.
 * @param store - the store.
@@ -7,18 +35,18 @@ const DAY_MS$1 = 864e5;
 * @param timezone - the client's zone, when known.
 * @returns the identity bound to the session.
 */
-function identityForSession(store, sessionId, now, timezone = null) {
+function identityForSession(store: InstanceType<typeof MemoryStore>, sessionId: string, now: number, timezone: string | null = null): IdentityRow {
 	const session = store.getSession(sessionId);
-	if (session !== void 0) return store.getIdentity(session.identityId) ?? store.getIdentity("master");
+	if (session !== void 0) return store.getIdentity(session.identityId) ?? store.getIdentity("master")!;
 	store.upsertSession(sessionId, "master", now, timezone);
-	return store.getIdentity("master");
+	return store.getIdentity("master")!;
 }
 /**
 * Record a self-claimed identity (Q61). Approval is the master's decision
 * only; until then the claimant stays an unidentified visitor.
 * @returns the claim id.
 */
-function claimIdentity(input) {
+function claimIdentity(input: ClaimInput): number {
 	const { store, now, sessionId, claimant, displayName } = input;
 	const id = store.insertClaim({
 		claimantSession: sessionId,
@@ -45,7 +73,7 @@ function claimIdentity(input) {
 * Merge `from` into `to`: every layer moves to the surviving identity.
 * @returns counts of moved rows.
 */
-function mergeIdentities(store, fromId, toId, now) {
+function mergeIdentities(store: InstanceType<typeof MemoryStore>, fromId: string, toId: string, now: number): { l0: number; facts: number; events: number } {
 	const db = store.db;
 	const l0 = db.prepare("UPDATE l0 SET identity_id = ? WHERE identity_id = ? RETURNING id").all(toId, fromId);
 	const facts = db.prepare("UPDATE facts SET identity_id = ? WHERE identity_id = ? RETURNING id").all(toId, fromId);
@@ -72,7 +100,7 @@ function mergeIdentities(store, fromId, toId, now) {
 * @param approve - true merges the claimant into the named friend, or promotes
 * the claimant when no such friend exists; false discards the claim.
 */
-function reviewClaim(input) {
+function reviewClaim(input: ReviewClaimInput): { status: "approved" | "rejected"; identityId?: string } {
 	const { store, now, claimId } = input;
 	const claim = store.claims().find((item) => item.id === claimId);
 	if (claim === void 0 || claim.status !== "pending") return { status: "rejected" };
@@ -95,7 +123,7 @@ function reviewClaim(input) {
 			identityId: existing.id
 		};
 	}
-	const promoted = {
+	const promoted: IdentityRow = {
 		...claimant,
 		name: claim.displayName,
 		role: "friend",
@@ -120,7 +148,7 @@ function reviewClaim(input) {
 * @param actor - who asked; the master may erase a visitor instantly.
 * @returns what was scheduled or deleted.
 */
-function requestDeletion(input) {
+function requestDeletion(input: EraseInput): { mode: "immediate"; l0: number; facts: number; events: number; preferences: number; diary: number; impressions: number; overlays: number; archive: number } | { mode: "grace"; l0: number; facts: number; archive: number } {
 	const { store, config, identity, actor, now } = input;
 	if (identity.role === "visitor") {
 		/*
@@ -178,7 +206,7 @@ function requestDeletion(input) {
 	};
 }
 /** Mark a visitor's facts as retained-but-dimmed instead of deleting them (Q20). */
-function markVisitorFacts(store, identityId, now) {
+function markVisitorFacts(store: InstanceType<typeof MemoryStore>, identityId: string, now: number): number {
 	let count = 0;
 	for (const fact of store.factsForIdentity(identityId, 1e4)) {
 		store.updateFactState(fact.id, {
@@ -196,14 +224,14 @@ function markVisitorFacts(store, identityId, now) {
 /**
 * Whether `actor` may read across identities (Q21): the master only.
 */
-function canCrossQuery(actor) {
+function canCrossQuery(actor: IdentityRow): boolean {
 	return actor.role === "master";
 }
 /**
 * Whether a cross-identity fact may be shown to the master. A visitor's facts
 * default to sensitive and need `evidence.public === true` (Q21).
 */
-function isVisibleCrossIdentity(role, fact) {
+function isVisibleCrossIdentity(role: string, fact: FactRow): boolean {
 	if (role !== "visitor") return true;
 	if (!fact.fromVisitor) return true;
 	return fact.evidence["public"] === true;
