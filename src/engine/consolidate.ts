@@ -1017,7 +1017,7 @@ function extractWithRules(text: string, domain: string, locale: EngineConfig["lo
 	let anchorAt = -1;
 	let sentenceIndex = -1;
 	/** 上一分句，只在「这一句以连接词开头、前一句又够短」时拿来拼接（见 `carried`）。 */
-	let previousClause = null;
+	let previousClause: string | null = null;
 	for (const sentence of sentences(userPart)) {
 		sentenceIndex++;
 		const clean = sentence.trim();

@@ -14,7 +14,7 @@ const CJK_RUN = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=
 const LATIN_RUN = /[A-Za-z][A-Za-z0-9_'-]*/g;
 const DIGIT_RUN = /\d+(?:[.:-]\d+)*/g;
 /** Collapse whitespace without touching content. */
-function squeeze(text) {
+function squeeze(text: string) {
 	return text.replace(/\s+/gu, " ").trim();
 }
 /**
@@ -96,7 +96,7 @@ const GENERIC_ALIASES = new Set([
 * @param limit - how many aliases to keep (0 disables the feature).
 * @returns the accepted aliases, deduplicated, in the given order.
 */
-function cleanAliases(input, limit = 3) {
+function cleanAliases(input: unknown, limit = 3) {
 	const accepted = [];
 	if (limit <= 0 || !Array.isArray(input)) return accepted;
 	for (const raw of input) {
@@ -114,7 +114,7 @@ function cleanAliases(input, limit = 3) {
 	return accepted;
 }
 /** The alias column: space joined, because that is how the index wants it. */
-function aliasColumn(input, limit = 3) {
+function aliasColumn(input: unknown, limit = 3) {
 	return cleanAliases(input, limit).join(" ");
 }
 /**
@@ -123,7 +123,7 @@ function aliasColumn(input, limit = 3) {
 * @param text - arbitrary text.
 * @returns the token list, duplicates preserved (FTS wants term frequency).
 */
-function tokensOf(text) {
+function tokensOf(text: string) {
 	const tokens = [];
 	for (const match of text.matchAll(CJK_RUN)) {
 		const chars = [...match[0]];
@@ -135,7 +135,7 @@ function tokensOf(text) {
 	return tokens;
 }
 /** The bigram/word index of a text block, space joined for FTS5. */
-function indexText(text) {
+function indexText(text: string) {
 	return tokensOf(text).join(" ");
 }
 /**
@@ -156,7 +156,7 @@ function indexText(text) {
 * @param event - anything with `title` and `summary`.
 * @returns the joined line, without the repeat.
 */
-function eventText(event) {
+function eventText(event: { title?: unknown; summary?: unknown }) {
 	const title = String(event.title ?? "").trim();
 	const summary = String(event.summary ?? "").trim();
 	if (title.length === 0) return summary;
@@ -183,11 +183,11 @@ const L0_TOKENISE_LIMIT = 8e3;
 * @param text - the message about to be stored.
 * @returns the token string, or `""` for long rows.
 */
-function l0TokensOf(text) {
+function l0TokensOf(text: string) {
 	return text.length > L0_TOKENISE_LIMIT ? "" : indexText(text);
 }
 /** Deduplicated token set, used for Jaccard similarity. */
-function tokenSet(text) {
+function tokenSet(text: string) {
 	return new Set(tokensOf(text));
 }
 /**
@@ -196,7 +196,7 @@ function tokenSet(text) {
 * @param b - second text.
 * @returns 0 when either side has no token, otherwise |A∩B| / |A∪B|.
 */
-function jaccard(a, b) {
+function jaccard(a: string, b: string) {
 	const left = tokenSet(a);
 	const right = tokenSet(b);
 	if (left.size === 0 || right.size === 0) return 0;
@@ -214,7 +214,7 @@ function jaccard(a, b) {
 * @param text - any string.
 * @returns the comparable form.
 */
-function quoteKey(text) {
+function quoteKey(text: string) {
 	return String(text).toLowerCase().replace(/[\s\p{P}\p{S}]/gu, "");
 }
 /**
@@ -234,7 +234,7 @@ function quoteKey(text) {
 * @param source - the conversation segment it was read from.
 * @returns true / false, or null when there is nothing to test.
 */
-function quoteMatches(quote, source) {
+function quoteMatches(quote: unknown, source: string) {
 	if (typeof quote !== "string") return null;
 	const parts = quote.split(/…|\.{3,}/u).map(quoteKey).filter((part) => part.length >= 4);
 	if (parts.length === 0) return null;
@@ -288,7 +288,7 @@ const SPEAKER_LABEL = /^\s*(?:用户|助手|user|assistant)\s*[:：]\s*/iu;
 * @param quote - the excerpt the extractor supplied.
 * @returns non-empty normalised fragments of at least 4 characters.
 */
-function quoteFragments(quote) {
+function quoteFragments(quote: unknown) {
 	if (typeof quote !== "string") return [];
 	const parts = [];
 	for (const raw of quote.split(/…|\.{3,}|\n/u)) {
@@ -297,7 +297,7 @@ function quoteFragments(quote) {
 	}
 	return parts;
 }
-function locateSpeakers(rows, quote) {
+function locateSpeakers(rows: unknown, quote: unknown) {
 	if (!Array.isArray(rows) || rows.length === 0) return {
 		status: "no_rows",
 		promisor: "unknown",
@@ -382,6 +382,13 @@ function locateSpeakers(rows, quote) {
 		promisor: "user"
 	};
 }
+/** What `locateSpeakers` decided about one quote. */
+interface Located {
+	status: string;
+	promisor: string;
+	ids: number[];
+	coverage: number;
+}
 /**
 * D1-F3-R1：`evidence` 里的归属半张脸。
 *
@@ -390,7 +397,7 @@ function locateSpeakers(rows, quote) {
 * @param located - output of `locateSpeakers` for the same quote.
 * @returns the attribution keys to merge into `evidence`.
 */
-function attributionOf(located) {
+function attributionOf(located: Located) {
 	const evidence: {
 		promisor: string;
 		promisorBasis: string;
@@ -420,7 +427,7 @@ function attributionOf(located) {
 * @param verdict - result of `quoteMatches`.
 * @returns the same object.
 */
-function quoteEvidence(evidence, excerpt, verdict) {
+function quoteEvidence(evidence: Record<string, unknown>, excerpt: unknown, verdict: boolean | null) {
 	if (verdict === null) {
 		delete evidence.quote;
 		delete evidence.quoteVerified;
@@ -431,7 +438,7 @@ function quoteEvidence(evidence, excerpt, verdict) {
 	return evidence;
 }
 /** How much of `needle` is covered by `haystack`, in [0,1]. */
-function containment(needle, haystack) {
+function containment(needle: string, haystack: string) {
 	const small = tokenSet(needle);
 	const large = tokenSet(haystack);
 	if (small.size === 0) return 0;
@@ -467,7 +474,7 @@ function containment(needle, haystack) {
 * @param aliases - the row's alias column, space-separated.
 * @returns whether a content word is shared through the alias.
 */
-function aliasHit(query, aliases) {
+function aliasHit(query: string, aliases: unknown) {
 	if (typeof aliases !== "string" || aliases.trim().length === 0) return false;
 	const flat = String(query);
 	for (const word of aliases.split(/\s+/u)) {
@@ -551,7 +558,7 @@ const RARE_L0_REF = 780;
 * @param base - the ceiling calibrated on a 780-row corpus.
 * @returns the same proportion, rounded, never below `base`.
 */
-function dfCeiling(store, identityId, base) {
+function dfCeiling(store: InstanceType<typeof MemoryStore>, identityId: string, base: number) {
 	try {
 		const rows = store.countL0(identityId);
 		/*
@@ -581,10 +588,10 @@ function dfCeiling(store, identityId, base) {
 * @param identityId - whose turns the frequency is counted over.
 * @returns the document-frequency ceiling for "rare".
 */
-function rareLimit(store, identityId) {
+function rareLimit(store: InstanceType<typeof MemoryStore>, identityId: string) {
 	return dfCeiling(store, identityId, RARE_DF);
 }
-function overlapHit(store, identityId, query, row) {
+function overlapHit(store: InstanceType<typeof MemoryStore>, identityId: string, query: string, row: { text: unknown; aliases?: unknown }) {
 	/*
 	* 只给**规矩句**开这个口子（§65.5 的第一版量到了为什么）。
 	*
@@ -606,7 +613,7 @@ function overlapHit(store, identityId, query, row) {
 	* 只剩「泥煤」一个，DF 5 > 3，还是被丢。判据要的是「这个词是不是虚的」，
 	* 而「盘点」整词里有一个实字就够实。
 	*/
-	const solid = (token) => [...token].some((char) => !THIN_CHARS.has(char));
+	const solid = (token: string) => [...token].some((char) => !THIN_CHARS.has(char));
 	const asked = new Set(tokensOf(query).filter(solid));
 	const own = new Set(tokensOf(rowText(row)).filter(solid));
 	const shared = [...asked].filter((token) => own.has(token));
@@ -642,7 +649,7 @@ function overlapHit(store, identityId, query, row) {
 * @param text - the candidate's searchable text.
 * @returns whether one shared content token is rare enough to count.
 */
-function rareTokenHit(store, identityId, query, text) {
+function rareTokenHit(store: InstanceType<typeof MemoryStore>, identityId: string, query: string, text: string) {
 	const own = new Set(tokensOf(String(text ?? "")).filter(solidToken));
 	const shared = [];
 	for (const token of new Set(tokensOf(query))) {
@@ -683,7 +690,7 @@ function rowText(row: { text: unknown; aliases?: unknown }): string {
 * @param limit - maximum number of tokens kept.
 * @returns the MATCH expression, or undefined when nothing usable remains.
 */
-function compileMatch(query, limit = 24) {
+function compileMatch(query: string, limit = 24) {
 	const unique = [...new Set(tokensOf(query))].slice(0, limit);
 	if (unique.length === 0) return void 0;
 	return unique.map((token) => `"${token.replaceAll("\"", "\"\"")}"`).join(" ");
@@ -697,7 +704,7 @@ function compileMatch(query, limit = 24) {
 * single overlapping bigram is already a useful signal; bm25 still ranks entries
 * that match more of them first.
 */
-function compileLooseMatch(query, limit = 12, contentOnly = false) {
+function compileLooseMatch(query: string, limit = 12, contentOnly = false) {
 	const all = [...new Set(tokensOf(query))];
 	const unique = (contentOnly ? all.filter((token) => !isThinToken(token)) : all).slice(0, limit);
 	if (unique.length === 0) return void 0;
@@ -726,7 +733,7 @@ const THIN_CHARS = /* @__PURE__ */ new Set([..."怎么什哪几谁啥呀吗呢�
 * @param token - 一个二元组或一个拉丁词。
 * @returns 是否算内容词。
 */
-function solidToken(token) {
+function solidToken(token: string) {
 	return [...token].some((char) => !THIN_CHARS.has(char));
 }
 /**
@@ -749,7 +756,7 @@ function solidToken(token) {
 * @param min - how many distinct content tokens must be shared.
 * @returns whether the shared content is enough to call this the same matter.
 */
-function solidHit(query, row, min) {
+function solidHit(query: string, row: { text: unknown; aliases?: unknown }, min: number) {
 	if (!(min > 0)) return false;
 	const asked = new Set(tokensOf(query).filter(solidToken));
 	if (asked.size < min) return false;
@@ -835,7 +842,7 @@ const IDENTITY_SAY = [
 * @param query - the question.
 * @returns 空格分开的补充短语；没有对应属性时是空串。
 */
-function identitySay(query) {
+function identitySay(query: string) {
 	const parts = [];
 	for (const row of IDENTITY_SAY) if (row.ask.test(query)) parts.push(row.say);
 	return parts.join(" ");
@@ -859,7 +866,7 @@ function identitySay(query) {
 * @param query - the question.
 * @returns space-joined extra phrases, empty when the question is not about address.
 */
-function addressSay(query) {
+function addressSay(query: string) {
 	/*
 	* 只认「有一次改动」的问法，不收「叫我什么」「称呼」这种**问现状**的。
 	*
@@ -876,7 +883,7 @@ function addressSay(query) {
 * 数字与拉丁词一律算内容：`4月11号` 里真正有区分度的是 `4`、`11`，把它们当
 * 虚词丢掉，日期题就只剩「月」「号」两个所有人都有的字。
 */
-function isThinToken(token) {
+function isThinToken(token: string) {
 	if (/\d/u.test(token) || /[A-Za-z]/u.test(token)) return false;
 	/*
 	* 「我爸」「我妈」不算虚词。
@@ -971,7 +978,7 @@ const PROGRESS_INTENT = /(?:进行到哪|到哪一步|到哪了|进展|办成|�
 * 夜摊。判据只收这四个动词 + 五个右边界，不猜语义；抓不到就返回 `null`，退回到
 * 按文档频率挑（`topicAnchor`）。
 */
-function topicPhrase(query) {
+function topicPhrase(query: string | null | undefined) {
 	const match = /(?:聊|说|讲|编|关于)([^，。！？；、\s]{2,6}?)(?=时|的时候|的|那|这|，|。|？|！|$)/u.exec(String(query ?? ""));
 	return match === null ? null : match[1];
 }
@@ -1107,7 +1114,7 @@ const TOPIC_CAP = 6;
 * @param identityId - whose turns the frequency is counted over.
 * @returns the document-frequency ceiling for a topic anchor in this corpus.
 */
-function topicLimit(store, identityId) {
+function topicLimit(store: InstanceType<typeof MemoryStore>, identityId: string) {
 	return dfCeiling(store, identityId, TOPIC_CAP);
 }
 /** 锚点那一轮之后最多翻多少轮找「接着说这件事的那一轮」。 */
@@ -1194,12 +1201,12 @@ function clip(text: string, maxChars: number): string {
 * 所以按句切开，算每个句子有多少已经出现在摘要里，取「重叠最少」的那一句。
 * 全都重叠（摘要本来就是照抄的）就返回 `null`，一个字都不加。
 */
-function lostSentence(head, summary, maxChars) {
-	const norm = (text) => text.replace(/[^\u4e00-\u9fff0-9A-Za-z]/g, "");
+function lostSentence(head: string, summary: string, maxChars: number) {
+	const norm = (text: string) => text.replace(/[^\u4e00-\u9fff0-9A-Za-z]/g, "");
 	const flat = norm(summary);
 	if (flat.length === 0) return null;
 	const pieces = head.split(/[。！？!?\n]/).map((one) => one.trim()).filter((one) => norm(one).length >= 12);
-	let best = null;
+	let best: string | null = null;
 	let bestScore = 1;
 	for (const piece of pieces) {
 		const own = norm(piece);
@@ -1219,7 +1226,7 @@ function lostSentence(head, summary, maxChars) {
 	return clip(best, maxChars);
 }
 /** Note appended to a message that was cut before storage, so nobody assumes it is whole. */
-const TRUNCATION_NOTE = (kept, total) => `\n…[已截断：原消息 ${total} 字，仅保留前 ${kept} 字。要留存全文请调大 l0.maxCharsPerMessage，或分段发送]`;
+const TRUNCATION_NOTE = (kept: number, total: number) => `\n…[已截断：原消息 ${total} 字，仅保留前 ${kept} 字。要留存全文请调大 l0.maxCharsPerMessage，或分段发送]`;
 /**
 * Prepare one message for L0.
 *
@@ -1230,7 +1237,7 @@ const TRUNCATION_NOTE = (kept, total) => `\n…[已截断：原消息 ${total} �
 * @param maxChars - storage cap in characters; `0` or negative stores verbatim.
 * @returns the text to store.
 */
-function storeText(text, maxChars) {
+function storeText(text: string, maxChars: number) {
 	if (!(maxChars > 0) || text.length <= maxChars) return text;
 	return `${text.slice(0, maxChars)}${TRUNCATION_NOTE(maxChars, text.length)}`;
 }
@@ -1279,13 +1286,13 @@ const SECRET_PATTERNS = [
 * @param text - any text bound for storage.
 * @returns the text with secrets masked.
 */
-function redactSecrets(text) {
+function redactSecrets(text: string) {
 	let out = text;
 	for (const { pattern, mask } of SECRET_PATTERNS) out = out.replace(pattern, mask);
 	return out;
 }
 /** Whether the text looks like it carries a credential. */
-function containsSecret(text) {
+function containsSecret(text: string) {
 	return SECRET_PATTERNS.some(({ pattern }) => {
 		pattern.lastIndex = 0;
 		return pattern.test(text);
@@ -1396,7 +1403,7 @@ const QUOTED_SPAN = /[“「『][^”」』]{0,200}[”」』]/gu;
 * @param text - candidate statement.
 * @returns whether the speaker told the assistant not to bring something up.
 */
-function looksBoundary(text) {
+function looksBoundary(text: string) {
 	const bare = String(text).replace(QUOTED_SPAN, "");
 	return BOUNDARY_MARKERS.some((pattern) => pattern.test(bare));
 }
@@ -1406,7 +1413,7 @@ function looksBoundary(text) {
 * @param text - candidate statement.
 * @returns true for behavioural instructions and standing rules.
 */
-function looksInstructional(text) {
+function looksInstructional(text: string) {
 	if (looksBoundary(text)) return true;
 	return INSTRUCTION_MARKERS.some((pattern) => pattern.test(text));
 }
@@ -1444,7 +1451,7 @@ const SAME_DAY_BEFORE = /(?:今天|昨天|昨晚|今晚|中午|早上|这顿|这
 * @param text - candidate statement.
 * @returns true for preferences, profile rows and standing dietary limits.
 */
-function looksPreference(text) {
+function looksPreference(text: string) {
 	if (PREFERENCE_MARKERS.some((pattern) => pattern.test(text))) return true;
 	for (const pattern of DIET_MARKERS) {
 		const at = text.search(pattern);
@@ -1539,12 +1546,12 @@ const REMINDER_MARKERS = [
 * @param text - one sentence of user speech.
 * @returns true if any group recognises it.
 */
-function looksWorthKeeping(text) {
+function looksWorthKeeping(text: string) {
 	if (looksPreference(text) || looksInstructional(text)) return true;
 	return [...PROFILE_MARKERS, ...EXPERIENCE_MARKERS, ...FACT_MARKERS, ...TEMPORAL_MARKERS, ...REMINDER_MARKERS].some((pattern) => pattern.test(text));
 }
 /** Normalize a tag list to the lowercase, deduplicated, space-joined form stored in `tags`. */
-function normalizeTags(tags) {
+function normalizeTags(tags: string[]) {
 	const seen = /* @__PURE__ */ new Set();
 	for (const tag of tags) {
 		const normalized = tag.trim().toLowerCase().replaceAll(/\s+/gu, "-");
@@ -1553,7 +1560,7 @@ function normalizeTags(tags) {
 	return [...seen].join(" ");
 }
 /** Split text into sentence-ish units without breaking on decimals or abbreviations. */
-function sentences(text) {
+function sentences(text: string) {
 	const parts = squeeze(text).split(/(?<=[。！？!?；;])\s*|(?<=\.)\s+(?=[A-Z一-鿿])/u).map((part) => part.trim()).filter((part) => part.length > 0);
 	return parts.length > 0 ? parts : [text];
 }
