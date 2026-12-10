@@ -931,7 +931,7 @@ function personAlias(clean, anchor, distance) {
 * @param beforeTurn - 这一段的起始轮号。
 * @returns the relation word, or null.
 */
-function topicAnchor(store, identityId, sessionId, beforeTurn) {
+function topicAnchor(store: InstanceType<typeof MemoryStore>, identityId: string, sessionId, beforeTurn) {
 	for (const row of store.userTurnsBefore(identityId, sessionId, beforeTurn, 4)) {
 		const found = [...String(row.text).matchAll(PERSON_ANCHOR)].pop();
 		if (found !== void 0) return found[0];
@@ -1008,7 +1008,7 @@ function conditionAliases(text) {
 */
 const STATED_CONFIDENCE = .8;
 /** Rule-only extraction, used without a model or after a model failure. */
-function extractWithRules(text: string, domain: string, locale, now = Date.now(), timeZone: string | null = "UTC", priorAnchor: string | null = null) {
+function extractWithRules(text: string, domain: string, locale: EngineConfig["locale"], now = Date.now(), timeZone: string | null = "UTC", priorAnchor: string | null = null) {
 	const reading = readEmotion(text);
 	const userPart = userTurnsOf(text);
 	const candidates = [];
@@ -1278,7 +1278,7 @@ function extractionFromJson(json, segment: { text: string; salience: number; val
 	};
 }
 /** Ask the model to extract one episode, with a hard timeout. */
-async function extractWithModel(deps: ConsolidateDeps, text, identity, segment: { text: string; salience: number; valence: number; arousal: number }) {
+async function extractWithModel(deps: ConsolidateDeps, text, identity: IdentityRow, segment: { text: string; salience: number; valence: number; arousal: number }) {
 	if (deps.llm === void 0) return void 0;
 	if (!deps.canUseLlm(identity.id)) return void 0;
 	const aliasLimit = deps.config.consolidation.aliasCount;
@@ -1336,7 +1336,7 @@ async function extractWithModel(deps: ConsolidateDeps, text, identity, segment: 
 * @returns a map from batch index to extraction, missing entries for the
 *   episodes the model did not answer for.
 */
-async function extractBatchWithModel(deps: ConsolidateDeps, batch: { text: string; salience: number; valence: number; arousal: number }[], identity) {
+async function extractBatchWithModel(deps: ConsolidateDeps, batch: { text: string; salience: number; valence: number; arousal: number }[], identity: IdentityRow) {
 	if (deps.llm === void 0) return void 0;
 	if (!deps.canUseLlm(identity.id)) return void 0;
 	const aliasLimit = deps.config.consolidation.aliasCount;
@@ -1378,7 +1378,7 @@ async function extractBatchWithModel(deps: ConsolidateDeps, batch: { text: strin
 	}
 }
 /** Find up to five nearest existing facts for each candidate (Q24/Q25: Top-5, loose). */
-function findNeighbours(store, identityId, candidates) {
+function findNeighbours(store: InstanceType<typeof MemoryStore>, identityId: string, candidates) {
 	const map = /* @__PURE__ */ new Map();
 	candidates.forEach((candidate, index) => {
 		const match = compileMatch(candidate.text);
@@ -1435,7 +1435,7 @@ function numbersOf$1(text) {
 	return text.match(/\d+/gu) ?? [];
 }
 /** Ask the model for the four judgements in one call (Q54). */
-async function judgeWithModel(deps: ConsolidateDeps, identity, candidates, neighbours, segmentSalience) {
+async function judgeWithModel(deps: ConsolidateDeps, identity: IdentityRow, candidates, neighbours, segmentSalience) {
 	if (deps.llm === void 0 || !deps.canUseLlm(identity.id) || candidates.length === 0) return void 0;
 	const prompt = judgePrompt(candidates, neighbours);
 	try {
@@ -1568,7 +1568,7 @@ function sharedBigrams(a, b) {
 * @param candidateText - what is being written now, never its own target.
 * @returns the row to retire, or `undefined` when nothing is confidently it.
 */
-function findRevisionTarget(store, identityId, text, candidateText) {
+function findRevisionTarget(store: InstanceType<typeof MemoryStore>, identityId: string, text, candidateText) {
 	const flip = correctionFlip(text);
 	if (flip === null) return void 0;
 	/*
@@ -1676,7 +1676,7 @@ function reconcileDue(target, next, timeZone) {
 * @param segmentL0 - the l0 id this candidate came from, if any.
 * @returns the row to compare against, and the relation to act on.
 */
-function judgeAgainst(store, identityId, candidate, judgement, segmentL0) {
+function judgeAgainst(store: InstanceType<typeof MemoryStore>, identityId: string, candidate, judgement, segmentL0) {
 	let target = judgement.target === null ? void 0 : store.getFact(judgement.target);
 	let relation = judgement.relation;
 	const slot = candidate.slot;
@@ -1789,7 +1789,7 @@ function applyCandidate(input) {
 	if (relation === "duplicate" && target !== void 0) {
 		const stability = boostedStability(target.stability, config.decay.retrievalBoost, target.stabilityMax);
 		const how = reconcileDue(target, due, timezone);
-		const evidence = {
+		const evidence: Record<string, unknown> = {
 			...target.evidence,
 			lastSeen: now,
 			sources: [...new Set([...target.sourceIds ?? [], segment.l0From])]
@@ -1833,7 +1833,7 @@ function applyCandidate(input) {
 		* 只做中性展示）。这是「宁可少提醒」那一侧的价钱，不是回归。
 		*/
 		const previousPromisor = target.evidence?.["promisor"];
-		const evidence = {
+		const evidence: Record<string, unknown> = {
 			...target.evidence,
 			ttlPhrase: ttlPhrase ?? null,
 			duePrecision: due?.precision ?? null,
@@ -2006,12 +2006,12 @@ function isUserSaid(fact) {
 * @param impression - `{ text, quote }`; `quote` may be null (legacy string form).
 * @returns the output of `locateSpeakers` for that quote.
 */
-function impressionGrounding(store, segment, impression) {
+function impressionGrounding(store: InstanceType<typeof MemoryStore>, segment, impression) {
 	const rows = segment.__speakerRows ?? (segment.__speakerRows = store.l0RowsBetween(segment.l0From, segment.l0To));
 	return locateSpeakers(rows, impression.quote);
 }
 /** Build a rule-based impression when the model did not supply one and none exists. */
-function seedImpression(store, identity, now) {
+function seedImpression(store: InstanceType<typeof MemoryStore>, identity: IdentityRow, now) {
 	if (store.getImpression(identity.id) !== void 0) return;
 	/*
 	* D1-F3-R1：画像只能由**用户说过的**偏好与关系拼出来。
@@ -2081,7 +2081,7 @@ function worseReason(current, next) {
 * @param identityId - whose allowance.
 * @returns true when the model must not be called today.
 */
-function dailyBudgetSpent(deps: ConsolidateDeps, identityId) {
+function dailyBudgetSpent(deps: ConsolidateDeps, identityId: string) {
 	const limit = deps.config.consolidation.dailyLlmCalls;
 	if (!Number.isFinite(limit) || limit <= 0) return true;
 	try {
@@ -2097,7 +2097,7 @@ function dailyBudgetSpent(deps: ConsolidateDeps, identityId) {
 * @param identity - the partner the session speaks for.
 * @returns a report of what changed.
 */
-async function consolidateSession(deps: ConsolidateDeps, sessionId, identity) {
+async function consolidateSession(deps: ConsolidateDeps, sessionId, identity: IdentityRow) {
 	const startedWall = Date.now();
 	const report = {
 		sessionId,
@@ -2462,7 +2462,7 @@ async function consolidateSession(deps: ConsolidateDeps, sessionId, identity) {
 * when the previous narrative carried the rest of the context. Without it the
 * evidence list has to stand on its own.
 */
-async function reviseNarrative(deps: ConsolidateDeps, identity) {
+async function reviseNarrative(deps: ConsolidateDeps, identity: IdentityRow) {
 	if (deps.llm === void 0 || !deps.canUseLlm(identity.id)) return null;
 	const facts = deps.store.factsForIdentity(identity.id, 24).filter((fact) => fact.pinned || fact.salience >= .4);
 	const episodes = deps.store.recentEvents(identity.id, 8);
