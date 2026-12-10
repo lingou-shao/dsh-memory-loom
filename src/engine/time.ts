@@ -1,5 +1,5 @@
-const formatters = /* @__PURE__ */ new Map();
-function formatterFor(timeZone) {
+const formatters = /* @__PURE__ */ new Map<string, Intl.DateTimeFormat>();
+function formatterFor(timeZone: string) {
 	let formatter = formatters.get(timeZone);
 	if (formatter === void 0) {
 		formatter = new Intl.DateTimeFormat("en-US", {
@@ -18,8 +18,8 @@ function formatterFor(timeZone) {
 }
 /** Whether a string is a valid IANA time-zone name this runtime understands. */
 /** 时区名合法性的一次性结论。见 `isValidTimeZone`。 */
-const VALID_ZONES = /* @__PURE__ */ new Map();
-function isValidTimeZone(timeZone) {
+const VALID_ZONES = /* @__PURE__ */ new Map<string, boolean>();
+function isValidTimeZone(timeZone: string) {
 	if (timeZone === "UTC") return true;
 	/*
 	* **必须缓存。** 这个函数原来每次调用都 `new Intl.DateTimeFormat(...)` 探一次
@@ -50,9 +50,9 @@ function isValidTimeZone(timeZone) {
 * @param ts - epoch milliseconds.
 * @param timeZone - IANA zone; invalid names fall back to UTC.
 */
-function localParts(ts, timeZone) {
+function localParts(ts: number, timeZone: string | null | undefined) {
 	const parts = formatterFor(timeZone !== null && timeZone !== void 0 && isValidTimeZone(timeZone) ? timeZone : "UTC").formatToParts(new Date(ts));
-	const get = (type) => {
+	const get = (type: string) => {
 		const found = parts.find((part) => part.type === type);
 		return found === void 0 ? 0 : Number.parseInt(found.value, 10);
 	};
@@ -69,9 +69,19 @@ function localParts(ts, timeZone) {
 		weekday: new Date(Date.UTC(year, month - 1, day)).getUTCDay()
 	};
 }
-function offsetAt(ts, timeZone) {
+function offsetAt(ts: number, timeZone: string | null | undefined) {
 	const parts = localParts(ts, timeZone);
 	return Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute, parts.second) - Math.floor(ts / 1e3) * 1e3;
+}
+/** A wall-clock reading; the time-of-day fields are optional and default to midnight. */
+interface ZonedParts {
+	year: number;
+	month: number;
+	day: number;
+	hour?: number;
+	minute?: number;
+	second?: number;
+	ms?: number;
 }
 /**
 * Convert a wall-clock time in a zone to an epoch instant.
@@ -79,7 +89,7 @@ function offsetAt(ts, timeZone) {
 * @param timeZone - IANA zone.
 * @returns epoch milliseconds.
 */
-function zonedToUtc(parts, timeZone) {
+function zonedToUtc(parts: ZonedParts, timeZone: string | null | undefined) {
 	const zone = timeZone !== null && timeZone !== void 0 && isValidTimeZone(timeZone) ? timeZone : "UTC";
 	const asUtc = Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour ?? 0, parts.minute ?? 0, parts.second ?? 0, parts.ms ?? 0);
 	let guess = asUtc - offsetAt(asUtc, zone);
@@ -87,14 +97,14 @@ function zonedToUtc(parts, timeZone) {
 	return guess;
 }
 /** `YYYY-MM-DD` in the given zone, used as the diary day key. */
-function dayKey(ts, timeZone) {
+function dayKey(ts: number, timeZone: string | null | undefined) {
 	const parts = localParts(ts, timeZone);
 	return `${parts.year}-${String(parts.month).padStart(2, "0")}-${String(parts.day).padStart(2, "0")}`;
 }
 /** Sunday-first, matching `localParts().weekday`. */
 const WEEKDAY_ZH = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
 /** `YYYY-MM-DD HH:mm` in the given zone. */
-function formatDateTime(ts, timeZone) {
+function formatDateTime(ts: number, timeZone: string | null | undefined) {
 	const parts = localParts(ts, timeZone);
 	return `${dayKey(ts, timeZone)} ${String(parts.hour).padStart(2, "0")}:${String(parts.minute).padStart(2, "0")}`;
 }
@@ -103,7 +113,7 @@ function formatDateTime(ts, timeZone) {
 * @param ts - any instant in the day.
 * @param timeZone - the conversation's zone.
 */
-function endOfLocalDay(ts, timeZone) {
+function endOfLocalDay(ts: number, timeZone: string | null | undefined) {
 	const parts = localParts(ts, timeZone);
 	return zonedToUtc({
 		year: parts.year,
@@ -117,7 +127,7 @@ function endOfLocalDay(ts, timeZone) {
 }
 const DAY_MS$2 = 864e5;
 /** Add whole days to an instant, keeping the local time of day across DST changes. */
-function addDays(ts, days, timeZone) {
+function addDays(ts: number, days: number, timeZone: string | null | undefined) {
 	const parts = localParts(ts, timeZone);
 	return zonedToUtc({
 		year: parts.year,
@@ -148,7 +158,7 @@ const CN_NUMERALS = {
 	二十: 20,
 	三十: 30
 };
-function numberFrom(raw) {
+function numberFrom(raw: string | undefined) {
 	if (raw === void 0) return void 0;
 	if (/^\d+$/.test(raw)) return Number.parseInt(raw, 10);
 	if (CN_NUMERALS[raw] !== void 0) return CN_NUMERALS[raw];
@@ -162,7 +172,7 @@ function numberFrom(raw) {
 	return (composed[1] === void 0 ? 1 : CN_NUMERALS[composed[1]]) * 10 + (composed[2] === void 0 ? 0 : CN_NUMERALS[composed[2]]);
 }
 /** ISO weekday of a date: Monday = 1 … Sunday = 7. */
-function isoWeekday(parts) {
+function isoWeekday(parts: { weekday: number }) {
 	return parts.weekday === 0 ? 7 : parts.weekday;
 }
 const CN_WEEKDAY = {
@@ -189,7 +199,7 @@ const EN_WEEKDAY = {
 * @param ts - any instant in the day.
 * @param timeZone - the conversation's zone.
 */
-function startOfLocalDay(ts, timeZone) {
+function startOfLocalDay(ts: number, timeZone: string | null | undefined) {
 	const parts = localParts(ts, timeZone);
 	return zonedToUtc({
 		year: parts.year,
@@ -202,7 +212,7 @@ function startOfLocalDay(ts, timeZone) {
 	}, timeZone);
 }
 /** One whole local day as an interval. */
-function dayWindow(ts, timeZone) {
+function dayWindow(ts: number, timeZone: string | null | undefined) {
 	return {
 		from: startOfLocalDay(ts, timeZone),
 		to: endOfLocalDay(ts, timeZone)
@@ -245,16 +255,16 @@ function dayWindow(ts, timeZone) {
 * @param timeZone - the conversation's zone.
 * @returns the window, or undefined when the sentence names none.
 */
-function resolveDue(text, baseTs, timeZone) {
+function resolveDue(text, baseTs: number, timeZone: string | null | undefined) {
 	const lower = text.toLowerCase();
 	const base = localParts(baseTs, timeZone);
-	const weekdayOf = (ts) => isoWeekday(localParts(ts, timeZone));
-	const endOfMonth = (year, month) => zonedToUtc({
+	const weekdayOf = (ts: number) => isoWeekday(localParts(ts, timeZone));
+	const endOfMonth = (year: number, month: number) => zonedToUtc({
 		year,
 		month: month + 1,
 		day: 1
 	}, timeZone) - 1;
-	const dayOf = (offsetDays, phrase, precision = "day") => ({
+	const dayOf = (offsetDays: number, phrase: string, precision = "day") => ({
 		kind: "relative",
 		...dayWindow(addDays(baseTs, offsetDays, timeZone), timeZone),
 		precision,
