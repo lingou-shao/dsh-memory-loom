@@ -1249,7 +1249,7 @@ function extractionFromJson(json, segment: { text: string; salience: number; val
 	*   - 别的（数字、数组、null）—— 当作没写。
 	*/
 	const impressionRaw = json["impression"];
-	let impression = null;
+	let impression: { text: string; quote: string | null } | null = null;
 	if (typeof impressionRaw === "string" && impressionRaw.trim().length > 0) impression = {
 		text: clip(impressionRaw.trim(), 120),
 		quote: null

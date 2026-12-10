@@ -484,8 +484,8 @@ function archiveVerify(store, options: { sessionId?: string; digestCap?: number;
 	* any number.
 	*/
 	const sessions = sessionId === null ? db.prepare("SELECT DISTINCT session_id FROM arc_event").all().map((row) => asString$1(row["session_id"])) : [sessionId];
-	let seqMin = null;
-	let seqMax = null;
+	let seqMin: number | null = null;
+	let seqMax: number | null = null;
 	let missing = 0;
 	const missingRanges = [];
 	for (const id of sessions) {

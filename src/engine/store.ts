@@ -442,9 +442,9 @@ var MemoryStore = class {
 	dfGen = 0;
 	dfCache = /* @__PURE__ */ new Map();
 	countCache = /* @__PURE__ */ new Map();
-	identitySpread = null;
-	seenIdentities = null;
-	vocabOk = null;
+	identitySpread: number | null = null;
+	seenIdentities: Set<string> | null = null;
+	vocabOk: boolean | null = null;
 	constructor(db) {
 		this.db = db;
 	}
@@ -792,7 +792,7 @@ var MemoryStore = class {
 	*/
 	l0IdentitySpread() {
 		if (this.identitySpread !== null) return this.identitySpread;
-		let ids;
+		let ids: string[] | null;
 		try {
 			ids = this.db.prepare("SELECT DISTINCT identity_id FROM l0").all().map((row) => asString$1(row["identity_id"]));
 		} catch {
@@ -828,7 +828,7 @@ var MemoryStore = class {
 		const key = `${identityId}\u0000${term}`;
 		const hit = this.dfCache.get(key);
 		if (hit !== void 0 && hit.gen === this.dfGen) return hit.n;
-		let n = null;
+		let n: number | null = null;
 		if (this.l0IdentitySpread() <= 1) {
 			/*
 			* `INSERT ... VALUES('optimize')` 之后词表可能没有这一项——那就真是 0
@@ -1568,7 +1568,7 @@ var MemoryStore = class {
 		} catch {
 			rows = this.db.prepare(sql).all(bodyWeight, match, identityId, limit);
 		}
-		let core = null;
+		let core: Set<number> | null = null;
 		if (scoped !== match) {
 			try {
 				core = new Set(this.db.prepare("SELECT rowid AS id FROM events_fts WHERE events_fts MATCH ?").all(scoped).map((row) => asNumber$1(row["id"])));

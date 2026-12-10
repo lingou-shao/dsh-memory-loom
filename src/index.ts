@@ -401,7 +401,7 @@ function apply(ctx: Context, config: ConfigT) {
 	});
 	let ticking = false;
 	let lastIndexRebuild = 0;
-	let lastDiaryError = null;
+	let lastDiaryError: string | null = null;
 	/** Day (YYYY-MM-DD) the budget warning was last written, so it prints once. */
 	let budgetWarnedOn = "";
 	const tick = async () => {

@@ -8,7 +8,18 @@ const DEDUP_SWEEP_DAYS = 30;
 */
 function runMaintenance(deps) {
 	const { store, config, now, pendingAccess } = deps;
-	const report = {
+	const report: {
+		expired: number;
+		visitorL0Purged: number;
+		factsPurged: number;
+		l0Purged: number;
+		demoted: number;
+		accessed: number;
+		deduped: number;
+		conflicts: number;
+		tracesPruned: number;
+		dlq: { count: number; oldestDays: number | null; overflow: boolean };
+	} = {
 		expired: 0,
 		visitorL0Purged: 0,
 		factsPurged: 0,

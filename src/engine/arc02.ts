@@ -171,7 +171,7 @@ function arc02SetState(record: Arc02Record, state: Arc02State, occupant: string,
 * @returns unmatched start seq (-1 when free), open turn seq and its number.
 */
 function arc02Scan(session) {
-	const state = {
+	const state: { lock: number; turnSeq: number | null; turn: number | null } = {
 		lock: -1,
 		turnSeq: null,
 		turn: null
@@ -972,7 +972,7 @@ function arc02Register(ctx, deps, logger) {
 	const backend = arc02Backend(engine, config, logger, record);
 	record.attempted = true;
 	arc02SetState(record, ARC02_NONE, "", "pending-register");
-	let timer = setTimeout(() => {
+	let timer: ReturnType<typeof setTimeout> | null = setTimeout(() => {
 		timer = null;
 		const found = arc02Describe(ctx, record);
 		if (found.state !== ARC02_NONE) {

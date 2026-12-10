@@ -862,7 +862,7 @@ function recall(input) {
 	const coldStart = store.countFacts(identityId) === 0 && events.length === 0 && impression === void 0 && narrativeRecord === void 0;
 	const topScore = Math.max(facts[0]?.score ?? 0, events[0]?.score ?? 0);
 	const thin = facts.length < 2 || topScore < .3;
-	let drill = null;
+	let drill: { eventId: string | number; excerpt: string } | null = null;
 	let drilled = false;
 	if (thin && events.length > 0) {
 		const candidate = events[0];

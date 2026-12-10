@@ -611,7 +611,7 @@ function lunarTable(timeZone, day) {
 			* 时区会落到前一天 23 点，而这里换来的是「哪一天」——差一天就是差一期。
 			*/
 			const at = from + i * 864e5 + 43.2e6;
-			let name = null;
+			let name: string | null = null;
 			let dayNo = Number.NaN;
 			for (const part of fmt.formatToParts(at)) if (part.type === "month") name = part.value;
 			else if (part.type === "day") dayNo = Number(part.value);
@@ -675,10 +675,10 @@ function springLunar(dayNo, day, timeZone) {
 * 零点时才碰 `zonedToUtc`。闰月照存（`leap: true`），因为它的**月存在**这一点决定
 * 前一个月的月长，删掉会算错「三十」。
 */
-let LUNAR_STARTS = null;
+let LUNAR_STARTS: { list: { ord: number; month: number; leap: boolean }[]; first: number; last: number } | null = null;
 function lunarStarts() {
 	if (LUNAR_STARTS !== null) return LUNAR_STARTS;
-	const list = [];
+	const list: { ord: number; month: number; leap: boolean }[] = [];
 	for (const year of Object.keys(LUNAR_MONTH_STARTS)) for (const token of LUNAR_MONTH_STARTS[year].split(" ")) {
 		const [head, mmdd] = token.split(":");
 		list.push({
@@ -772,10 +772,10 @@ const TERM_DAY_MARK = /(?:那天|当天|这天|前后)/u;
 */
 const TERM_DAY_MARK_STRICT = /(?:那天|当天)/u;
 /** 解析后的节气表，惰性建一次：按公历升序的 `{ ord, name }`。 */
-let SOLAR_TERM_LIST = null;
+let SOLAR_TERM_LIST: { list: { ord: number; name: string }[]; first: number; last: number } | null = null;
 function solarTermList() {
 	if (SOLAR_TERM_LIST !== null) return SOLAR_TERM_LIST;
-	const list = [];
+	const list: { ord: number; name: string }[] = [];
 	for (const year of Object.keys(SOLAR_TERMS)) {
 		let index = 0;
 		for (const mmdd of SOLAR_TERMS[year].split(" ")) {

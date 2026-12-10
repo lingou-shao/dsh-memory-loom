@@ -90,7 +90,7 @@ function createLlmBridge(ctx, config: ConfigT): {
 			...request.signal === void 0 ? {} : { signal: request.signal }
 		});
 		let text = "";
-		let failure = null;
+		let failure: string | null = null;
 		for await (const chunk of stream) if (chunk.type === "text-delta") text += chunk.text;
 		else if (chunk.type === "finish") {
 			if (chunk.reason.kind === "error") failure = String(chunk.reason.failure.message ?? "model error");
