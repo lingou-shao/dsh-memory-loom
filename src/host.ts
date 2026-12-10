@@ -23,8 +23,8 @@ function createLlmBridge(ctx, config: ConfigT): {
 	resolve: (preference?: { provider?: string; model?: string }) => Promise<{ provider: string; model: string } | undefined>;
 } {
 	const configured = preferenceOf(config);
-	let discovered;
-	let discovering;
+	let discovered: { provider: string; model: string } | undefined;
+	let discovering: Promise<{ provider: string; model: string } | undefined> | undefined;
 	const service = () => ctx.get("llm", false);
 	const discover = async () => {
 		const llm = service();

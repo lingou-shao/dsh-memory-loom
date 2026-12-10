@@ -74,7 +74,8 @@ interface FactRow {
 	fromVisitor: boolean;
 	isolated: boolean;
 	weight: number;
-	sourceIds: string[];
+	/** l0 行号区间。写侧唯一非空来源是 consolidate 的 `[segment.l0From, segment.l0To]`。 */
+	sourceIds: number[];
 	evidence: Record<string, unknown>;
 	subject: string;
 	attr: string;
@@ -134,7 +135,7 @@ interface FactInput {
 	dueFrom?: number | null;
 	pinned?: boolean;
 	weight?: number;
-	sourceIds?: string[];
+	sourceIds?: number[];
 	evidence?: Record<string, unknown>;
 	aliases?: string[];
 	aliasLimit?: number;

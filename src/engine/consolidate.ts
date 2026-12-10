@@ -1151,11 +1151,11 @@ function extractWithRules(text: string, domain: string, locale: EngineConfig["lo
 	return {
 		title: episodeTitle(parts, firstUser),
 		summary: episodeSummary(parts, userPart),
-		aliases: [],
+		aliases: [] as string[],
 		facts: candidates,
 		emotion: reading,
-		impression: null,
-		diary: null,
+		impression: null as { text: string; quote: string | null } | null,
+		diary: null as string | null,
 		fromModel: false
 	};
 }
@@ -2147,7 +2147,7 @@ async function consolidateSession(deps: ConsolidateDeps, sessionId, identity: Id
 		* budget ending.
 		*/
 		degradeReasons: {} as Record<string, number>,
-		errors: [],
+		errors: [] as string[],
 		durationMs: 0
 	};
 	const rows = deps.store.pendingL0(sessionId);

@@ -263,7 +263,7 @@ function apply(ctx: Context, config: ConfigT) {
 				return rename(label === "memory" ? degradeNotice(sessionId).replace(/^\n+/u, "") : "");
 			}
 		};
-		const disposers = [];
+		const disposers: (() => void)[] = [];
 		try {
 			disposers.push(agent.ctx.systemPrompt.section({
 				name: `memory-loom:persona:${sessionId}`,

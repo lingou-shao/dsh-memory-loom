@@ -495,7 +495,7 @@ function recall(input) {
 	const relaxOverlap = config.retrieval.relaxMinOverlap;
 	let relaxedFacts = 0;
 	let relaxedEvents = 0;
-	const factHits = [];
+	const factHits: { fact: FactRow; raw: number; viaFts: boolean; relaxed: boolean }[] = [];
 	const seenFacts = /* @__PURE__ */ new Set();
 	const pushFact = (fact, raw, viaFts, relaxed = false) => {
 		if (seenFacts.has(fact.id)) return;
@@ -554,7 +554,7 @@ function recall(input) {
 	} catch {
 		degraded = true;
 	}
-	const eventHits = [];
+	const eventHits: { event: EventRow; raw: number; viaFts: boolean; relaxed: boolean }[] = [];
 	const seenEvents = /* @__PURE__ */ new Set();
 	let strictEvents = 0;
 	const pushEvent = (event, raw, viaFts, relaxed = false) => {

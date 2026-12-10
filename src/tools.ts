@@ -1041,7 +1041,7 @@ function runDemo(deps) {
 	const out: string[] = [];
 	const say = (line = "") => out.push(line);
 	const sessionId = "demo";
-	let identity;
+	let identity: IdentityRow;
 	/** 渲染一次记忆块，只挑出与这条计划相关的那一行。 */
 	const lineFor = (at, needle) => {
 		const result = recall({
@@ -1058,7 +1058,7 @@ function runDemo(deps) {
 	};
 	try {
 		demo.ensureSession(sessionId);
-		identity = demo.identityOf(sessionId);
+		identity = demo.identityOf(sessionId) as IdentityRow;
 		const text = zh ? "下周五去体检" : "dentist next Friday";
 		const written = demo.writeFact({
 			identity,
@@ -1148,7 +1148,7 @@ function listEpisodes(deps, sessionId, actor, args) {
 	const days = Number.isInteger(args.days) && args.days > 0 ? args.days : 0;
 	const since = days > 0 ? now - days * 864e5 : 0;
 	const query = typeof args.query === "string" ? args.query.trim() : "";
-	const pool = [];
+	const pool: EventRow[] = [];
 	const seen = /* @__PURE__ */ new Set();
 	const push = (event) => {
 		if (seen.has(event.id) || event.endedAt < since) return;

@@ -31,6 +31,25 @@ interface EngineOptions {
 	timezone?: string | null;
 	diaryRoot?: string | null;
 }
+/** searchFor 的一行结果。`kind` 决定哪些字段在场：fact 带 quote/quoteVerified/
+ *  planEnd，event 带 l0/valence/arousal，quote 带 ref，旁路行带 rare。 */
+interface SearchHit {
+	kind: string;
+	id: number;
+	text: string;
+	createdAt: number;
+	domain: string | null;
+	status: string;
+	score: number;
+	quote?: string | null;
+	quoteVerified?: boolean;
+	planEnd?: string | null;
+	l0?: [number, number];
+	valence?: number;
+	arousal?: number;
+	ref?: string;
+	rare?: boolean;
+}
 /** The memory engine. */
 var MemoryEngine = class MemoryEngine {
 	config: EngineConfig;
@@ -485,14 +504,14 @@ var MemoryEngine = class MemoryEngine {
 		* 所以放大只增加 CPU。
 		*/
 		const pool = limit;
-		const hits = [];
+		const hits: SearchHit[] = [];
 		const seen = /* @__PURE__ */ new Set();
 		/*
 		* The `l0` ranges the item pass already points at. The raw fallback at the
 		* bottom reads the same table, so without this a search would print the
 		* same exchange twice — once as the event built from it, once as the quote.
 		*/
-		const covered = [];
+		const covered: { from: number; to: number }[] = [];
 		/*
 		* 只靠实词旁路进来的行记在这里（`kind:id`）。
 		*
@@ -501,7 +520,7 @@ var MemoryEngine = class MemoryEngine {
 		* 原话指针就会被压到它下面——而被挤掉的正是取面时展开的那两条指针。
 		* 旁路行本来就该排在所有行之后，不该参与这个锚。
 		*/
-		const tailRows = [];
+		const tailRows: SearchHit[] = [];
 		/*
 		* One collector for both passes. `factor` scales the bm25 score so a
 		* relaxed hit can never outrank a strict one; `guard` drops candidates
@@ -1230,7 +1249,7 @@ var MemoryEngine = class MemoryEngine {
 		* 只在 `!cross` 时给：跨身份读的是别人的事实，把别人私下划的线端给第三方
 		* 是另一类问题，不在这一条通道的职责里。
 		*/
-		const boundaryHits = [];
+		const boundaryHits: SearchHit[] = [];
 		if (!cross && (BOUNDARY_SITUATION.test(input.query) || BOUNDARY_WITNESS.test(input.query))) {
 			const top = hits.reduce((best, hit) => Math.max(best, hit.score), 0);
 			const lead = top > 0 ? top * 1.02 : 1;
@@ -1330,7 +1349,7 @@ var MemoryEngine = class MemoryEngine {
 		const text = clip(input.text.trim(), 800);
 		if (text.length < 2) return {
 			created: false,
-			id: null,
+			id: null as number | null,
 			action: "rejected",
 			reason: "内容太短"
 		};
@@ -1362,7 +1381,7 @@ var MemoryEngine = class MemoryEngine {
 		const candidate = {
 			text,
 			kind: input.kind === "preference" || input.kind === "plan" || input.kind === "relationship" || input.kind === "fact" ? input.kind : "fact",
-			ttl: null,
+			ttl: null as string | null,
 			confidence: .9,
 			slot: slotOf(text)
 		};

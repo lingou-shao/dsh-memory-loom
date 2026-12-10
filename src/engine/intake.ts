@@ -672,7 +672,7 @@ function scanIntake(config) {
 		// Storage-layer JSON (`$DSH_HOME/storages/memory.json`).
 		consider(join(home, "storages"), (name) => INTAKE_NAME_HINT.test(name));
 		// One level deeper, for plugins that own a directory of their own.
-		let subdirs;
+		let subdirs: string[];
 		try {
 			subdirs = readdirSync(home, { withFileTypes: true }).filter((item) => item.isDirectory()).map((item) => item.name);
 		} catch {
@@ -704,7 +704,7 @@ function scanIntake(config) {
 			format: intakeFormatOf(path),
 			bytes: stat.size,
 			mtime: Math.round(stat.mtimeMs),
-			rows: null,
+			rows: null as number | null,
 			note: ""
 		};
 		const read = readIntakeSource(entry, 1);

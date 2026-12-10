@@ -200,7 +200,7 @@ function segmentTurns(units, config, context = {}) {
 			firstLevel.push(makeSegment(units, block.from, block.to, block.reason, index > 0 || block.reason.startsWith("secondary")));
 		}
 	}
-	const merged = [];
+	const merged: ReturnType<typeof makeSegment>[] = [];
 	for (const segment of firstLevel) {
 		const previous = merged[merged.length - 1];
 		if (previous !== void 0 && previous.secondary && segment.secondary) {

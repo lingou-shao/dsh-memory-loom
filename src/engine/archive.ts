@@ -128,7 +128,7 @@ const ARCHIVE_JSON_MAX_DEPTH = 64;
 * @param depth - current depth.
 * @returns empty string, or a short reason safe to store in the audit log.
 */
-function archiveJsonLossOf(value, seen = new Set(), depth = 0) {
+function archiveJsonLossOf(value, seen = new Set(), depth = 0): string {
 	if (depth > ARCHIVE_JSON_MAX_DEPTH) return "depth";
 	const kind = typeof value;
 	if (kind === "string" || kind === "boolean") return "";
