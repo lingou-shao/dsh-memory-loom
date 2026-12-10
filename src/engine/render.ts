@@ -936,23 +936,6 @@ const FESTIVAL_BEFORE = new RegExp(`(${[...FESTIVAL_NAMES, ...SOLAR_TERM_NAMES].
 const SOLAR_TERM_NAME = new RegExp(`(${SOLAR_TERM_NAMES.join("|")})`, "u");
 /** 节日名单独一条：`festivalAt` 自己会按公历/农历/节气分派。 */
 const FESTIVAL_NAME = new RegExp(`(${FESTIVAL_NAMES.join("|")})`, "u");
-/**
-* 日期规则表。一条规则 = `find`（这句话里有没有这个形状）+ `at`（算出日期）。
-*
-* **`find` 只认形状，不做语境判断。** 算不算数交给下面的 `LUNAR_NEGATIVE`。
-*
-* 这个分工是从 HeidelTime 抄的：那边把资源硬性分成 pattern（词表）/ normalization
-* （`normMonth("June") = "06"`）/ rule（怎么组合）三类，另外**单列一类 negative
-* rules**，专门处理「march 出现在非时间语境」这种情形；消歧是流水线上的一个独立
-* 阶段，不是每条规则自己带几个 `if`。
-*
-* 重构之前不是这样：四个闸门（过去指向、歧义节气缺语境、节气缺未来指向、节日缺
-* 未来指向）各自嵌在对应分支里，于是「这条规则有没有过闸门」要靠写的人记得。加一条
-* 新规则时漏一个闸门，不会有任何报错——探针只断言它认得的那几条，剩下的是黑洞
-* （`docs/design.md` §101.7 是同一个病：`probe-festive-days` 十一条全绿而产品错一天）。
-*
-* **顺序即优先级**，按「说得多具体」排，和口语一致：能报出日号的比只报节日的具体。
-*/
 /** 规则表 `find` 的命中：四种日期形状，一种一条；`at` 按 `kind` 取对应字段。 */
 type LunarHit =
 	| { kind: "lunar-literal"; phrase: string; month: number; dayNo: number }
@@ -970,6 +953,23 @@ interface LunarRule {
 	find(text: string): LunarHit | null;
 	at(hit: LunarHit, ctx: LunarCtx): DueWindow | null;
 }
+/**
+* 日期规则表。一条规则 = `find`（这句话里有没有这个形状）+ `at`（算出日期）。
+*
+* **`find` 只认形状，不做语境判断。** 算不算数交给下面的 `LUNAR_NEGATIVE`。
+*
+* 这个分工是从 HeidelTime 抄的：那边把资源硬性分成 pattern（词表）/ normalization
+* （`normMonth("June") = "06"`）/ rule（怎么组合）三类，另外**单列一类 negative
+* rules**，专门处理「march 出现在非时间语境」这种情形；消歧是流水线上的一个独立
+* 阶段，不是每条规则自己带几个 `if`。
+*
+* 重构之前不是这样：四个闸门（过去指向、歧义节气缺语境、节气缺未来指向、节日缺
+* 未来指向）各自嵌在对应分支里，于是「这条规则有没有过闸门」要靠写的人记得。加一条
+* 新规则时漏一个闸门，不会有任何报错——探针只断言它认得的那几条，剩下的是黑洞
+* （`docs/design.md` §101.7 是同一个病：`probe-festive-days` 十一条全绿而产品错一天）。
+*
+* **顺序即优先级**，按「说得多具体」排，和口语一致：能报出日号的比只报节日的具体。
+*/
 const LUNAR_RULES: readonly LunarRule[] = Object.freeze([
 	{
 		name: "农历字面量",
@@ -1383,6 +1383,12 @@ function factLine(item: FactItem, copy: Record<string, string>, timezone: string
 	const old = item.status === "superseded" ? `(${copy.superseded}) ` : "";
 	return `- ${item.meta["pinned"] === true ? `${locale === "zh" ? "★" : "*"} ` : ""}${suspect ? `(${copy.stale}) ` : ""}${old}[${shortDate(item.createdAt, timezone, now, locale)} · ${kind}] ${anchorRelativeTime(item.text, item.createdAt, timezone, now, locale)}${due}${unconfirmed}`;
 }
+interface NeutralPlanItem {
+	id: number;
+	text: string;
+	createdAt: number;
+	dueTo: number | null;
+}
 /**
 * D1-F2：主体未确认的计划行——只带展示需要的字段。
 *
@@ -1390,12 +1396,6 @@ function factLine(item: FactItem, copy: Record<string, string>, timezone: string
 * 追问的入口。少一个字段比在渲染层多加一个 if 更难写错：没有 `nudge`，
 * `planLine` 的 ask 分支不可能命中；没有 `overdue`，那行也不可能被标成逾期。
 */
-interface NeutralPlanItem {
-	id: number;
-	text: string;
-	createdAt: number;
-	dueTo: number | null;
-}
 function planNeutralItem(fact: FactRow): NeutralPlanItem {
 	return {
 		id: fact.id,
