@@ -514,20 +514,20 @@ var MemoryStore = class {
     `).run(identity.id, identity.name, identity.role, identity.platform, identity.platformUserId, identity.status, identity.mergedInto, identity.createdAt, identity.lastActiveAt, identity.purgeAt, JSON.stringify(identity.metadata));
 	}
 	/** Update only the mutable identity fields. */
-	touchIdentity(id, now, purgeAt) {
+	touchIdentity(id: string, now: number, purgeAt: number | null) {
 		this.db.prepare("UPDATE identities SET last_active_at = ?, purge_at = ? WHERE id = ?").run(now, purgeAt, id);
 	}
 	/** Change role/status and purge deadline together. */
-	setIdentityRole(id, role, status, purgeAt) {
+	setIdentityRole(id: string, role, status, purgeAt: number | null) {
 		this.db.prepare("UPDATE identities SET role = ?, status = ?, purge_at = ? WHERE id = ?").run(role, status, purgeAt, id);
 	}
 	/** Fetch a session row. */
-	getSession(sessionId) {
+	getSession(sessionId: string) {
 		const row = this.db.prepare("SELECT * FROM sessions WHERE session_id = ?").get(sessionId);
 		return row === void 0 ? void 0 : sessionFrom(row);
 	}
 	/** Create a session row bound to an identity, or rebind an existing one. */
-	upsertSession(sessionId, identityId, now, timezone) {
+	upsertSession(sessionId: string, identityId: string, now: number, timezone: string | null) {
 		const existing = this.getSession(sessionId);
 		if (existing === void 0) this.db.prepare(`
         INSERT INTO sessions (session_id, identity_id, timezone, started_at, last_active_at)
@@ -537,14 +537,14 @@ var MemoryStore = class {
 		return this.getSession(sessionId);
 	}
 	/** Update activity, counters and the pending-consolidation trigger. */
-	touchSession(sessionId, now, tokens, turnCompleted) {
+	touchSession(sessionId: string, now: number, tokens: number, turnCompleted) {
 		this.db.prepare(`
       UPDATE sessions SET last_active_at = ?, token_count = token_count + ?,
         turn_count = turn_count + ? WHERE session_id = ?
     `).run(now, Math.max(0, Math.round(tokens)), turnCompleted ? 1 : 0, sessionId);
 	}
 	/** Record the route used by the session's last model request. */
-	noteRoute(sessionId, provider, model) {
+	noteRoute(sessionId: string, provider, model) {
 		this.db.prepare("UPDATE sessions SET last_provider = ?, last_model = ? WHERE session_id = ?").run(provider, model, sessionId);
 	}
 	/**
@@ -554,11 +554,11 @@ var MemoryStore = class {
 	* extracted are still pending, and clearing the counter would make them wait
 	* for the idle sweep. Keeping it means the next turn folds them immediately.
 	*/
-	resetSessionCounters(sessionId, consolidatedThrough, keepTokens = false) {
+	resetSessionCounters(sessionId: string, consolidatedThrough: number, keepTokens = false) {
 		this.db.prepare("UPDATE sessions SET token_count = CASE WHEN ? THEN token_count ELSE 0 END, consolidated_through = ? WHERE session_id = ?").run(keepTokens ? 1 : 0, consolidatedThrough, sessionId);
 	}
 	/** Sessions with unconsolidated turns that are due. */
-	sessionsDue(now, triggerTokens, idleMinutes) {
+	sessionsDue(now: number, triggerTokens: number, idleMinutes: number) {
 		const idleMs = idleMinutes * 6e4;
 		return this.db.prepare(`
       SELECT s.* FROM sessions s
@@ -650,13 +650,13 @@ var MemoryStore = class {
 		if (Number(this.getMeta(key) ?? 0) < id) this.setMeta(key, String(id));
 	}
 	/** Unconsolidated rows for one session, oldest first. */
-	pendingL0(sessionId, limit = 400) {
+	pendingL0(sessionId: string, limit = 400) {
 		return this.db.prepare(`
       SELECT * FROM l0 WHERE session_id = ? AND consolidated = 0 ORDER BY id ASC LIMIT ?
     `).all(sessionId, limit).map(l0From);
 	}
 	/** Unconsolidated rows for one identity across sessions (used by the idle sweeper). */
-	pendingL0ForIdentity(identityId, limit = 400) {
+	pendingL0ForIdentity(identityId: string, limit = 400) {
 		return this.db.prepare(`
       SELECT * FROM l0 WHERE identity_id = ? AND consolidated = 0 ORDER BY id ASC LIMIT ?
     `).all(identityId, limit).map(l0From);
@@ -668,7 +668,7 @@ var MemoryStore = class {
 		for (const id of ids) statement.run(id);
 	}
 	/** Attach rows to an event. */
-	assignL0Event(ids, eventId) {
+	assignL0Event(ids, eventId: number) {
 		if (ids.length === 0) return;
 		const statement = this.db.prepare("UPDATE l0 SET event_id = ? WHERE id = ?");
 		for (const id of ids) statement.run(eventId, id);
@@ -685,7 +685,7 @@ var MemoryStore = class {
 	* @param maxChars - 0 表示不取（默认路径，行为与三列版索引相同）.
 	* @returns 拼好的**原文**；分词由调用方用 `indexText` 做，两处口径必须一致。
 	*/
-	l0TextRange(from, to, maxChars) {
+	l0TextRange(from, to, maxChars: number) {
 		if (!(maxChars > 0)) return "";
 		const rows = this.db.prepare("SELECT text FROM l0 WHERE id >= ? AND id <= ? ORDER BY id ASC").all(from, to);
 		let out = "";
@@ -739,17 +739,17 @@ var MemoryStore = class {
 		return ids.map((id) => byId.get(id)).filter((record) => record !== void 0);
 	}
 	/** Raw rows between two ids, inclusive, oldest first. */
-	l0Range(fromId, toId) {
+	l0Range(fromId: number, toId: number) {
 		return this.db.prepare("SELECT * FROM l0 WHERE id >= ? AND id <= ? ORDER BY id ASC").all(fromId, toId).map(l0From);
 	}
 	/** Recent raw turns of one identity, newest first. */
-	recentL0(identityId, limit) {
+	recentL0(identityId: string, limit: number) {
 		return this.db.prepare(`
       SELECT * FROM l0 WHERE identity_id = ? ORDER BY id DESC LIMIT ?
     `).all(identityId, limit).map(l0From);
 	}
 	/** Count remaining raw turns of an identity. */
-	countL0(identityId) {
+	countL0(identityId: string) {
 		/*
 		* 缓存，因为它每次检索要被问十几遍，而它是一条 O(行数) 的计数
 		* （`identity_id` 索引上逐项数过去）。43,664 行的库上单次 2.48ms ×
@@ -824,7 +824,7 @@ var MemoryStore = class {
 	* @param term - one token, exactly as it appears in the FTS index.
 	* @returns how many of that identity's turns contain the term.
 	*/
-	termDf(identityId, term) {
+	termDf(identityId: string, term: string) {
 		const key = `${identityId}\u0000${term}`;
 		const hit = this.dfCache.get(key);
 		if (hit !== void 0 && hit.gen === this.dfGen) return hit.n;
@@ -861,7 +861,7 @@ var MemoryStore = class {
 	* @param identityId - identity to erase.
 	* @returns deleted event count.
 	*/
-	purgeArchiveForIdentity(identityId) {
+	purgeArchiveForIdentity(identityId: string) {
 		/*
 		* 引用先删：它是「这段能取回」的承诺，事件没了还留着就是一条指向空洞
 		* 的指针。反过来（先删事件再删引用）中间崩一次，doctor 会看到一条
@@ -873,7 +873,7 @@ var MemoryStore = class {
 		return events;
 	}
 	/** Hard-delete every raw turn of one identity (a friend's deletion request, Q62). */
-	deleteL0ForIdentity(identityId) {
+	deleteL0ForIdentity(identityId: string) {
 		const n = this.db.prepare("DELETE FROM l0 WHERE identity_id = ? RETURNING id").all(identityId).length;
 		// 归档必须同时清：否则「忘掉我」只清了 L0，原始事件仍可读
 		this.purgeArchiveForIdentity(identityId);
@@ -881,7 +881,7 @@ var MemoryStore = class {
 		return n;
 	}
 	/** Hard-delete one identity's raw turns whose purge deadline has passed. */
-	purgeExpiredL0ForIdentity(identityId, now) {
+	purgeExpiredL0ForIdentity(identityId: string, now: number) {
 		const n = this.db.prepare("DELETE FROM l0 WHERE identity_id = ? AND purge_at IS NOT NULL AND purge_at <= ? RETURNING id").all(identityId, now).length;
 		const archive = Number(this.db.prepare("DELETE FROM arc_event WHERE identity_id = ? AND purge_at IS NOT NULL AND purge_at <= ?").run(identityId, now).changes);
 		if (archive > 0) this.db.prepare("DELETE FROM arc_tool WHERE session_id NOT IN (SELECT DISTINCT session_id FROM arc_event)").run();
@@ -890,7 +890,7 @@ var MemoryStore = class {
 		return n;
 	}
 	/** Hard-delete raw turns whose visitor deadline has passed (Q20). */
-	purgeExpiredL0(now) {
+	purgeExpiredL0(now: number) {
 		const n = this.db.prepare("DELETE FROM l0 WHERE purge_at IS NOT NULL AND purge_at <= ? RETURNING id").all(now).length;
 		const archive = Number(this.db.prepare("DELETE FROM arc_event WHERE purge_at IS NOT NULL AND purge_at <= ?").run(now).changes);
 		if (archive > 0) this.db.prepare("DELETE FROM arc_tool WHERE session_id NOT IN (SELECT DISTINCT session_id FROM arc_event)").run();
@@ -943,7 +943,7 @@ var MemoryStore = class {
 	* 但主体是空的 / 判不出」，第三个是 evidence 本身坏了。合成一个数会让「写入
 	* 侧还没接上」和「库里有坏数据」看起来一样。
 	*/
-	attributionReport(identityId) {
+	attributionReport(identityId: string) {
 		const rows = this.db.prepare(`
       SELECT kind,
         CASE
@@ -1013,12 +1013,12 @@ var MemoryStore = class {
 		};
 	}
 	/** Fetch one fact. */
-	getFact(id) {
+	getFact(id: number) {
 		const row = this.db.prepare("SELECT * FROM facts WHERE id = ?").get(id);
 		return row === void 0 ? void 0 : factFrom(row);
 	}
 	/** Update the text-bearing columns of a fact after a merge, re-indexing FTS. */
-	updateFactText(id, text, tags, salience, base, now, slot) {
+	updateFactText(id: number, text: string, tags, salience: number, base: number, now: number, slot) {
 		// A merged fact keeps its aliases: the new wording usually refines the
 		// old one, so the words the user would search by do not go stale.
 		const row = this.db.prepare("SELECT aliases, subject, attr, value FROM facts WHERE id = ?").get(id);
@@ -1047,7 +1047,7 @@ var MemoryStore = class {
 	* @param limit - how many to keep.
 	* @returns whether the fact exists.
 	*/
-	updateFactAliases(id, aliases, now, limit = 4) {
+	updateFactAliases(id: number, aliases, now: number, limit = 4) {
 		const row = this.db.prepare("SELECT text, tags FROM facts WHERE id = ?").get(id);
 		if (row === void 0) return false;
 		const stored = aliasColumn(aliases, limit);
@@ -1066,7 +1066,7 @@ var MemoryStore = class {
 	* @param limit - how many to keep in total.
 	* @returns whether the fact exists.
 	*/
-	addFactAliases(id, aliases, now, limit = 4) {
+	addFactAliases(id: number, aliases, now: number, limit = 4) {
 		const row = this.db.prepare("SELECT aliases FROM facts WHERE id = ?").get(id);
 		if (row === void 0) return false;
 		const before = asString$1(row["aliases"]).split(" ").filter((part) => part.length > 0);
@@ -1082,7 +1082,7 @@ var MemoryStore = class {
 	* @param limit - how many to fetch.
 	* @returns id and text, nothing else — the caller only writes aliases back.
 	*/
-	factsMissingAliases(identityId, limit) {
+	factsMissingAliases(identityId: string, limit: number) {
 		return this.db.prepare(`
       SELECT id, text FROM facts
       WHERE identity_id = ? AND status IN ('active','disputed') AND aliases = ''
@@ -1113,7 +1113,7 @@ var MemoryStore = class {
 	* @param now - write clock.
 	* @param extraEvidence - fields to merge into `evidence`, e.g. clearing a pending proposal.
 	*/
-	updateFactDue(id, due, now, extraEvidence = {}) {
+	updateFactDue(id: number, due, now: number, extraEvidence = {}) {
 		const current = this.getFact(id);
 		if (current === void 0) return;
 		const evidence: Record<string, unknown> = {
@@ -1129,7 +1129,7 @@ var MemoryStore = class {
     `).run(due.from, due.to, due.kind, JSON.stringify(evidence), now, id);
 	}
 	/** FTS search over one identity's facts. */
-	searchFacts(identityId, match, limit, options: { includeClosed?: boolean; includeIsolated?: boolean } = {}) {
+	searchFacts(identityId: string, match: string, limit: number, options: { includeClosed?: boolean; includeIsolated?: boolean } = {}) {
 		const closed = options.includeClosed === true ? "" : "AND f.status IN ('active','disputed')";
 		const isolated = options.includeIsolated === true ? "" : "AND f.isolated = 0";
 		/*
@@ -1169,7 +1169,7 @@ var MemoryStore = class {
 	* @param limit - how many to return.
 	* @returns matching facts, newest first.
 	*/
-	slotFacts(identityId, query, limit) {
+	slotFacts(identityId: string, query: string, limit: number) {
 		if (limit <= 0 || query.length < 2) return [];
 		const pairs = this.db.prepare(`
       SELECT DISTINCT subject, attr FROM facts
@@ -1274,7 +1274,7 @@ var MemoryStore = class {
 	* @param attr - the slot's attribute.
 	* @returns the newest live fact for that pair, or undefined.
 	*/
-	slotHead(identityId, subject, attr) {
+	slotHead(identityId: string, subject: string, attr: string) {
 		if (subject.length === 0 || attr.length === 0) return;
 		const row = this.db.prepare(`
       SELECT * FROM facts
@@ -1285,20 +1285,20 @@ var MemoryStore = class {
 		return row === void 0 ? void 0 : factFrom(row);
 	}
 	/** All visible facts of an identity (active, disputed and pending deletion). */
-	factsForIdentity(identityId, limit = 200) {
+	factsForIdentity(identityId: string, limit = 200) {
 		return this.db.prepare(`
       SELECT * FROM facts WHERE identity_id = ? AND status IN ('active','disputed','pending_delete')
       ORDER BY updated_at DESC LIMIT ?
     `).all(identityId, limit).map(factFrom);
 	}
 	/** Pinned facts are always rendered, budget permitting. */
-	pinnedFacts(identityId) {
+	pinnedFacts(identityId: string) {
 		return this.db.prepare(`
       SELECT * FROM facts WHERE identity_id = ? AND pinned = 1 AND status = 'active' ORDER BY updated_at DESC
     `).all(identityId).map(factFrom);
 	}
 	/** Recently updated facts, for cold-start recall. */
-	recentFacts(identityId, limit) {
+	recentFacts(identityId: string, limit: number) {
 		return this.db.prepare(`
       SELECT * FROM facts WHERE identity_id = ? AND status IN ('active','disputed')
       ORDER BY updated_at DESC LIMIT ?
@@ -1320,7 +1320,7 @@ var MemoryStore = class {
 	* @param identityId - whose plans.
 	* @param limit - how many.
 	*/
-	recentPlans(identityId, limit) {
+	recentPlans(identityId: string, limit: number) {
 		if (limit <= 0) return {
 			user: [],
 			unconfirmed: []
@@ -1363,7 +1363,7 @@ var MemoryStore = class {
 			unconfirmed
 		};
 	}
-	openPlans(identityId, limit, now) {
+	openPlans(identityId: string, limit: number, now: number) {
 		if (limit <= 0) return {
 			user: [],
 			unconfirmed: []
@@ -1386,7 +1386,7 @@ var MemoryStore = class {
 	* Resolved plans are excluded: they already have an answer, and re-asking a
 	* question the user has answered is worse than not asking at all.
 	*/
-	overduePlans(identityId, limit, now) {
+	overduePlans(identityId: string, limit: number, now: number) {
 		if (limit <= 0) return {
 			user: [],
 			unconfirmed: []
@@ -1411,11 +1411,11 @@ var MemoryStore = class {
 	* records "we have asked at some point". `AND nudged_at IS NULL` made the
 	* second ask impossible — the first stamp froze the clock forever.
 	*/
-	markPlanNudged(id, now) {
+	markPlanNudged(id: number, now: number) {
 		this.db.prepare("UPDATE facts SET nudged_at = ? WHERE id = ?").run(now, id);
 	}
 	/** Record the answer to that question; the plan stops being a live plan. */
-	resolvePlan(id, outcome, now) {
+	resolvePlan(id: number, outcome, now: number) {
 		this.db.prepare("UPDATE facts SET resolved_at = ?, outcome = ?, updated_at = ? WHERE id = ?").run(now, outcome, now, id);
 	}
 	/**
@@ -1434,7 +1434,7 @@ var MemoryStore = class {
 	* date they were given, so without this predicate every cancelled plan gets
 	* stamped expired on its original date and quietly starts rotting.
 	*/
-	expireDueFacts(now) {
+	expireDueFacts(now: number) {
 		return this.db.prepare(`
       SELECT * FROM facts WHERE expires_at IS NOT NULL AND expires_at <= ? AND expired_at IS NULL
       AND resolved_at IS NULL
@@ -1442,11 +1442,11 @@ var MemoryStore = class {
     `).all(now).map(factFrom);
 	}
 	/** Record one access: raise stability instead of resetting the clock (Q23). */
-	markAccessed(id, now, stability, accessCount) {
+	markAccessed(id: number, now: number, stability: number, accessCount: number) {
 		this.db.prepare("UPDATE facts SET stability = ?, access_count = ?, last_access_at = ? WHERE id = ?").run(stability, accessCount, now, id);
 	}
 	/** Delete one fact row (only after its grace period). */
-	purgeFact(id) {
+	purgeFact(id: number) {
 		const before = this.getFact(id);
 		this.db.prepare("DELETE FROM facts WHERE id = ?").run(id);
 		this.db.prepare("DELETE FROM memory_edges WHERE from_id = ? OR to_id = ?").run(id, id);
@@ -1454,7 +1454,7 @@ var MemoryStore = class {
 		return before !== void 0;
 	}
 	/** Hard-delete every fact of an identity (friend deletion, Q62). */
-	deleteFactsForIdentity(identityId) {
+	deleteFactsForIdentity(identityId: string) {
 		/*
 		* One row at a time through `purgeFact`, not a bare `DELETE FROM facts`:
 		* that form leaves `memory_edges` and `event_facts` pointing at ids that no
@@ -1474,7 +1474,7 @@ var MemoryStore = class {
 	* `event_facts` follows the events through `ON DELETE CASCADE`.
 	* @returns row counts per layer.
 	*/
-	purgeIdentityLayers(identityId) {
+	purgeIdentityLayers(identityId: string) {
 		/*
 		* `changes`, not `RETURNING id`: `impressions` is keyed by identity_id and
 		* has no `id` column, so a shared RETURNING clause cannot cover all five.
@@ -1492,13 +1492,13 @@ var MemoryStore = class {
 		};
 	}
 	/** Facts past their deletion grace period. */
-	factsDueForPurge(now) {
+	factsDueForPurge(now: number) {
 		return this.db.prepare(`
       SELECT id FROM facts WHERE status = 'pending_delete' AND updated_at <= ?
     `).all(now).map((row) => asNumber$1(row["id"]));
 	}
 	/** Count active facts of an identity. */
-	countFacts(identityId) {
+	countFacts(identityId: string) {
 		return asNumber$1(this.db.prepare("SELECT COUNT(*) AS n FROM facts WHERE identity_id = ? AND status IN ('active','disputed')").get(identityId)["n"]);
 	}
 	/** Insert one episode and its links. */
@@ -1543,7 +1543,7 @@ var MemoryStore = class {
 	* 结果集不变（同样的行、同样的 bm25、同样的顺序），变的只是求值顺序。
 	* 这条路径在 2.2 的 M02 上是每轮取面都要走的，不修的话整卷重放要多花一小时。
 	*/
-	searchEvents(identityId, match, limit, bodyWeight = 0) {
+	searchEvents(identityId: string, match: string, limit: number, bodyWeight = 0) {
 		/*
 		* 第 4 列是事件覆盖的原话（§126）。权重默认 0 时一切照旧：列是空的，
 		* 空列贡献 0 个 token，`|D|` 与 `avgdl` 不变，分数与三列版逐位相同。
@@ -1598,7 +1598,7 @@ var MemoryStore = class {
 	* asked to forget stops matching instead of coming back as a pointer to
 	* nothing.
 	*/
-	searchL0(identityId, match, limit) {
+	searchL0(identityId: string, match: string, limit: number) {
 		return this.db.prepare(`
       SELECT l.id, l.session_id, l.turn, l.role, l.text, l.created_at, bm25(l0_fts, 1.0, 1.0) AS bm25
       FROM l0_fts JOIN l0 l ON l.id = l0_fts.rowid
@@ -1628,7 +1628,7 @@ var MemoryStore = class {
 	* @param cap - the largest document frequency still counted as a topic.
 	* @returns `{term, rows}` for the rarest usable bigram, or `null`.
 	*/
-	topicAnchor(identityId, query, cap) {
+	topicAnchor(identityId: string, query: string, cap) {
 		const terms = [...new Set(tokensOf(query))].filter((token) => !isThinToken(token) && !QUOTE_FRAME.test(token));
 		const cue = topicPhrase(query);
 		let best: { term: string; df: number; rank: number } | null = null;
@@ -1692,7 +1692,7 @@ var MemoryStore = class {
 	* @param cap - 最多回几条。
 	* @returns 原话行数组，最新在前。
 	*/
-	recentTopicTurns(identityId, query, cap) {
+	recentTopicTurns(identityId: string, query: string, cap) {
 		const expr = compileLooseMatch(query, 24, true);
 		if (expr === void 0) return [];
 		const own = new Set(tokensOf(query).filter((token) => !isThinToken(token) && !QUOTE_FRAME.test(token)));
@@ -1728,7 +1728,7 @@ var MemoryStore = class {
 	* instead of an id that changes meaning every time the table is compacted.
 	* @returns `null` when the turn has no rows left (purged mid-flight).
 	*/
-	turnSpan(identityId, sessionId, turn) {
+	turnSpan(identityId: string, sessionId: string, turn: number) {
 		const row = this.db.prepare("SELECT MIN(id) AS \"from\", MAX(id) AS \"to\" FROM l0 WHERE identity_id = ? AND session_id = ? AND turn = ?").get(identityId, sessionId, turn);
 		const from = asNullableNumber(row?.["from"]);
 		const to = asNullableNumber(row?.["to"]);
@@ -1745,7 +1745,7 @@ var MemoryStore = class {
 	* @param to - 结束轮号（含）。
 	* @returns 每轮的 `{ turn, from, to, at, chars }`，按轮号升序。
 	*/
-	turnMeta(identityId, sessionId, from, to) {
+	turnMeta(identityId: string, sessionId: string, from, to) {
 		return this.db.prepare(`
       SELECT turn, MIN(id) AS "from", MAX(id) AS "to", MIN(created_at) AS at, SUM(LENGTH(text)) AS chars
       FROM l0
@@ -1805,7 +1805,7 @@ var MemoryStore = class {
 	* @param limit - 最多走多少轮。
 	* @returns 每轮一行，按时间升序。
 	*/
-	turnsAfterAt(identityId, afterAt, limit) {
+	turnsAfterAt(identityId: string, afterAt: number, limit: number) {
 		return this.db.prepare(`
       SELECT t.session_id, t.turn, t."from", t."to", t.at, l.text
       FROM (
@@ -1835,7 +1835,7 @@ var MemoryStore = class {
 	* @param limit - 最多看多少轮，从最近往前。
 	* @returns 每轮一行，最近的在前。
 	*/
-	userTurnsBefore(identityId, sessionId, beforeTurn, limit) {
+	userTurnsBefore(identityId: string, sessionId: string, beforeTurn: number, limit: number) {
 		return this.db.prepare(`
       SELECT t.turn, t."from", t."to", t.at, l.text
       FROM (
@@ -1857,11 +1857,11 @@ var MemoryStore = class {
     `).all(identityId, limit).map(eventFrom);
 	}
 	/** Fact ids attached to one episode. */
-	eventFactIds(eventId) {
+	eventFactIds(eventId: number) {
 		return this.db.prepare("SELECT fact_id FROM event_facts WHERE event_id = ?").all(eventId).map((row) => asNumber$1(row["fact_id"]));
 	}
 	/** Lengths of the most recent episodes, oldest first, for the dynamic bound. */
-	recentEventLengths(identityId, limit) {
+	recentEventLengths(identityId: string, limit: number) {
 		return this.db.prepare(`
       SELECT (turn_to - turn_from + 1) AS turns FROM events WHERE identity_id = ?
       ORDER BY ended_at DESC LIMIT ?
@@ -1873,7 +1873,7 @@ var MemoryStore = class {
 		return row === void 0 ? void 0 : narrativeFrom(row);
 	}
 	/** Store a new narrative version and keep only the latest `keep` archived snapshots. */
-	insertNarrative(text, evidenceCount, now, keep = 3) {
+	insertNarrative(text: string, evidenceCount: number, now: number, keep = 3) {
 		const version = asNumber$1(this.db.prepare("SELECT MAX(version) AS v FROM narrative").get()["v"]) + 1;
 		this.db.prepare("UPDATE narrative SET archived = 1 WHERE archived = 0").run();
 		this.db.prepare("INSERT INTO narrative (version, text, evidence_count, created_at, archived) VALUES (?, ?, ?, ?, 0)").run(version, text, evidenceCount, now);
@@ -1882,7 +1882,7 @@ var MemoryStore = class {
 		return this.currentNarrative();
 	}
 	/** The assistant's current impression of one partner. */
-	getImpression(identityId) {
+	getImpression(identityId: string) {
 		const row = this.db.prepare("SELECT * FROM impressions WHERE identity_id = ?").get(identityId);
 		if (row === void 0) return void 0;
 		return {
@@ -1894,7 +1894,7 @@ var MemoryStore = class {
 		};
 	}
 	/** Insert or replace the impression of one partner. */
-	upsertImpression(identityId, text, confidence, observations, now) {
+	upsertImpression(identityId: string, text: string, confidence: number, observations: number, now: number) {
 		this.db.prepare(`
       INSERT INTO impressions (identity_id, text, confidence, observations, updated_at)
       VALUES (?, ?, ?, ?, ?)
@@ -1903,21 +1903,21 @@ var MemoryStore = class {
     `).run(identityId, text, confidence, observations, now);
 	}
 	/** Diary entries written on a given local day. */
-	countDiaryOn(identityId, dayKey$1) {
+	countDiaryOn(identityId: string, dayKey$1: string) {
 		return asNumber$1(this.db.prepare("SELECT COUNT(*) AS n FROM diary WHERE identity_id = ? AND day_key = ?").get(identityId, dayKey$1)["n"]);
 	}
 	/** Every diary entry this identity has, for the profile counter. */
-	countDiary(identityId) {
+	countDiary(identityId: string) {
 		return asNumber$1(this.db.prepare("SELECT COUNT(*) AS n FROM diary WHERE identity_id = ?").get(identityId)["n"]);
 	}
 	/** Add one diary entry. */
-	addDiary(identityId, entry, dayKey$1, now) {
+	addDiary(identityId: string, entry, dayKey$1: string, now: number) {
 		return asNumber$1(this.db.prepare(`
       INSERT INTO diary (identity_id, entry, day_key, created_at) VALUES (?, ?, ?, ?) RETURNING id
     `).get(identityId, entry, dayKey$1, now)["id"]);
 	}
 	/** Recent diary entries for one identity. */
-	recentDiary(identityId, limit) {
+	recentDiary(identityId: string, limit: number) {
 		return this.db.prepare("SELECT * FROM diary WHERE identity_id = ? ORDER BY created_at DESC LIMIT ?").all(identityId, limit).map((row) => ({
 			id: asNumber$1(row["id"]),
 			identityId,
@@ -1927,7 +1927,7 @@ var MemoryStore = class {
 		}));
 	}
 	/** One day's entries across identities, oldest first, with the name to print. */
-	diaryOnDay(dayKey$1) {
+	diaryOnDay(dayKey$1: string) {
 		return this.db.prepare(`
       SELECT d.id, d.entry, d.created_at, COALESCE(i.name, d.identity_id) AS name
       FROM diary d LEFT JOIN identities i ON i.id = d.identity_id
@@ -1940,11 +1940,11 @@ var MemoryStore = class {
 		}));
 	}
 	/** The most recent days that actually have entries, newest first. */
-	recentDiaryDays(limit) {
+	recentDiaryDays(limit: number) {
 		return this.db.prepare("SELECT day_key FROM diary GROUP BY day_key ORDER BY day_key DESC LIMIT ?").all(limit).map((row) => asString$1(row["day_key"])).filter((key) => key.length > 0);
 	}
 	/** Statements stored in the isolated preference zone (Q44). */
-	insertPreference(identityId, text, sourceL0, now) {
+	insertPreference(identityId: string, text: string, sourceL0, now: number) {
 		return asNumber$1(this.db.prepare(`
       INSERT INTO preferences (identity_id, text, tokens, source_l0, created_at, active) VALUES (?, ?, ?, ?, ?, 1) RETURNING id
     `).get(identityId, text, indexText(text), sourceL0, now)["id"]);
@@ -1956,7 +1956,7 @@ var MemoryStore = class {
 	* every line, and a preference with a placeholder date would be the one row
 	* class whose line lies. The recall path ignores the extra field.
 	*/
-	searchPreferences(identityId, match, limit) {
+	searchPreferences(identityId: string, match: string, limit: number) {
 		return this.db.prepare(`
       SELECT p.id, p.text, p.created_at, bm25(preferences_fts, 5.0, 1.0) AS bm25
       FROM preferences_fts CROSS JOIN preferences p
@@ -1970,7 +1970,7 @@ var MemoryStore = class {
 		}));
 	}
 	/** One standing preference, including retired rows (callers decide what a retired row means). */
-	getPreference(id) {
+	getPreference(id: number) {
 		const row = this.db.prepare("SELECT id, identity_id, text, active, created_at FROM preferences WHERE id = ?").get(id);
 		if (row === void 0) return void 0;
 		return {
@@ -1989,11 +1989,11 @@ var MemoryStore = class {
 	* takes it out of the resident zone and out of every FTS read. Nothing wrote
 	* this column before, which is why "以后别管我那条规矩了" had no effect at all.
 	*/
-	retirePreference(id) {
+	retirePreference(id: number) {
 		this.db.prepare("UPDATE preferences SET active = 0 WHERE id = ?").run(id);
 	}
 	/** Delete a preference row outright; the FTS triggers keep the index in step. */
-	purgePreference(id) {
+	purgePreference(id: number) {
 		this.db.prepare("DELETE FROM preferences WHERE id = ?").run(id);
 	}
 	/**
@@ -2005,7 +2005,7 @@ var MemoryStore = class {
 	* vanished whenever the current message did not share most of its bigrams.
 	* Recent entries are now always offered to recall, the way pinned facts are.
 	*/
-	recentPreferences(identityId, limit) {
+	recentPreferences(identityId: string, limit: number) {
 		return this.db.prepare(`
       SELECT id, text FROM preferences WHERE identity_id = ? AND active = 1
       ORDER BY created_at DESC, id DESC LIMIT ?
@@ -2024,7 +2024,7 @@ var MemoryStore = class {
 	* @param identityId - whose rules.
 	* @param limit - how many rows to consider, newest first.
 	*/
-	clockRuleRows(identityId, limit) {
+	clockRuleRows(identityId: string, limit: number) {
 		return this.db.prepare(`
       SELECT id, text, kind FROM facts
       WHERE identity_id = ? AND status = 'active' AND kind IN ('preference','instruction')
@@ -2068,7 +2068,7 @@ var MemoryStore = class {
 	* @param limit - 最多几条。
 	* @returns 命中的原话行 `{ id, turn, sessionId, text, createdAt }`，越快说的越前。
 	*/
-	quotesOnDay(identityId, at, timeZone, limit, festive) {
+	quotesOnDay(identityId: string, at: number, timeZone, limit: number, festive) {
 		if (!Number.isFinite(at)) return [];
 		/*
 		* 只看最近 120 天。再早的句子即使解出今天，也多半是「去年那个周二」——
@@ -2200,7 +2200,7 @@ var MemoryStore = class {
 	* @param identityId - whose instructions.
 	* @returns the stored texts, retired ones included.
 	*/
-	preferenceTexts(identityId) {
+	preferenceTexts(identityId: string) {
 		return this.db.prepare("SELECT text FROM preferences WHERE identity_id = ?").all(identityId).map((row) => asString$1(row["text"]));
 	}
 	/**
@@ -2217,7 +2217,7 @@ var MemoryStore = class {
 	* @param limit - 返回条数上限。
 	* @returns 命中的界线，新的在前。
 	*/
-	boundaryPreferences(identityId, limit) {
+	boundaryPreferences(identityId: string, limit: number) {
 		return this.db.prepare(`
       SELECT id, text, source_l0, created_at FROM preferences
       WHERE identity_id = ? AND active = 1 AND source_l0 IS NOT NULL
@@ -2253,11 +2253,11 @@ var MemoryStore = class {
     `).run(zone.zone, zone.text, zone.editableBy, zone.locked ? 1 : 0, zone.updatedAt, zone.source);
 	}
 	/** Set the lock flag of a zone. */
-	setPersonaLock(zone, locked, now) {
+	setPersonaLock(zone, locked, now: number) {
 		this.db.prepare("UPDATE persona_zones SET locked = ?, updated_at = ? WHERE zone = ?").run(locked ? 1 : 0, now, zone);
 	}
 	/** Overlays of one identity. */
-	personaOverlays(identityId) {
+	personaOverlays(identityId: string) {
 		return this.db.prepare("SELECT * FROM persona_overlays WHERE identity_id = ?").all(identityId).map((row) => ({
 			identityId,
 			zone: asString$1(row["zone"]),
@@ -2266,14 +2266,14 @@ var MemoryStore = class {
 		}));
 	}
 	/** Insert or replace an overlay. */
-	upsertPersonaOverlay(identityId, zone, text, now) {
+	upsertPersonaOverlay(identityId: string, zone, text: string, now: number) {
 		this.db.prepare(`
       INSERT INTO persona_overlays (identity_id, zone, text, updated_at) VALUES (?, ?, ?, ?)
       ON CONFLICT(identity_id, zone) DO UPDATE SET text = excluded.text, updated_at = excluded.updated_at
     `).run(identityId, zone, text, now);
 	}
 	/** Record a persona change for auditability (Q13/Q16). */
-	addPersonaHistory(zone, oldText, newText, source, actor, now) {
+	addPersonaHistory(zone, oldText, newText, source, actor, now: number) {
 		this.db.prepare("INSERT INTO persona_history (zone, old_text, new_text, source, actor, at) VALUES (?, ?, ?, ?, ?, ?)").run(zone, oldText, newText, source, actor, now);
 	}
 	/** Persona change history, newest first. */
@@ -2313,19 +2313,19 @@ var MemoryStore = class {
 		}));
 	}
 	/** The pending claim of one session, if any. */
-	pendingClaimForSession(sessionId) {
+	pendingClaimForSession(sessionId: string) {
 		return this.claims("pending").find((claim) => claim.claimantSession === sessionId);
 	}
 	/** Apply the master's verdict to one claim. */
-	reviewClaim(id, approved, note, now) {
+	reviewClaim(id: number, approved, note, now: number) {
 		this.db.prepare("UPDATE identity_claims SET status = ?, reviewed_at = ?, review_note = ? WHERE id = ?").run(approved ? "approved" : "rejected", now, note, id);
 	}
 	/** Add a typed edge between two facts. */
-	addEdge(fromId, toId, edgeType, now) {
+	addEdge(fromId: number, toId: number, edgeType, now: number) {
 		this.db.prepare("INSERT OR IGNORE INTO memory_edges (from_id, to_id, edge_type, created_at) VALUES (?, ?, ?, ?)").run(fromId, toId, edgeType, now);
 	}
 	/** Edges around one fact. */
-	edgesFor(factId) {
+	edgesFor(factId: number) {
 		return this.db.prepare("SELECT * FROM memory_edges WHERE from_id = ? OR to_id = ?").all(factId, factId).map((row) => ({
 			fromId: asNumber$1(row["from_id"]),
 			toId: asNumber$1(row["to_id"]),
@@ -2333,7 +2333,7 @@ var MemoryStore = class {
 		}));
 	}
 	/** Enqueue a job; a duplicate dedupe key keeps the existing row. */
-	enqueueJob(kind, payload, dedupeKey, now, nextAt = now) {
+	enqueueJob(kind, payload, dedupeKey, now: number, nextAt = now) {
 		try {
 			return asNumber$1(this.db.prepare(`
         INSERT INTO jobs (kind, payload, status, attempts, next_at, created_at, updated_at, dedupe_key)
@@ -2344,7 +2344,7 @@ var MemoryStore = class {
 		}
 	}
 	/** Jobs that are due. */
-	dueJobs(now, limit = 20) {
+	dueJobs(now: number, limit = 20) {
 		return this.db.prepare("SELECT * FROM jobs WHERE status = 'pending' AND next_at <= ? ORDER BY next_at ASC LIMIT ?").all(now, limit).map((row) => ({
 			id: asNumber$1(row["id"]),
 			kind: asString$1(row["kind"]),
@@ -2359,13 +2359,13 @@ var MemoryStore = class {
 		}));
 	}
 	/** Update a job's status and schedule. */
-	updateJob(id, patch, now) {
+	updateJob(id: number, patch, now: number) {
 		const current = this.db.prepare("SELECT * FROM jobs WHERE id = ?").get(id);
 		if (current === void 0) return;
 		this.db.prepare("UPDATE jobs SET status = ?, attempts = ?, last_error = ?, next_at = ?, updated_at = ? WHERE id = ?").run(patch.status ?? asString$1(current["status"], "pending"), patch.attempts ?? asNumber$1(current["attempts"]), patch.lastError === void 0 ? typeof current["last_error"] === "string" ? current["last_error"] : null : patch.lastError, patch.nextAt ?? asNumber$1(current["next_at"]), now, id);
 	}
 	/** Record a failure that will not be retried automatically; it stays visible in the dead-letter list. */
-	deadLetter(kind, payload, error, now, dedupeKey: string | null = null) {
+	deadLetter(kind, payload, error, now: number, dedupeKey: string | null = null) {
 		try {
 			this.db.prepare(`
         INSERT INTO jobs (kind, payload, status, attempts, last_error, next_at, created_at, updated_at, dedupe_key)
@@ -2382,7 +2382,7 @@ var MemoryStore = class {
 		return asNullableNumber(this.db.prepare("SELECT MIN(created_at) AS t FROM jobs WHERE status = 'dead'").get()["t"]);
 	}
 	/** Append one audit record. */
-	audit(actor, action, entity, entityId, detail, now) {
+	audit(actor, action, entity, entityId, detail, now: number) {
 		this.db.prepare("INSERT INTO audit (at, actor, action, entity, entity_id, detail) VALUES (?, ?, ?, ?, ?, ?)").run(now, actor, action, entity, entityId, JSON.stringify(detail));
 	}
 	/** Recent audit records. */
@@ -2398,12 +2398,12 @@ var MemoryStore = class {
 		}));
 	}
 	/** Count model calls made for an identity on a local day. */
-	dailyCalls(identityId, day) {
+	dailyCalls(identityId: string, day: string) {
 		const row = this.db.prepare("SELECT calls FROM usage_daily WHERE identity_id = ? AND day = ?").get(identityId, day);
 		return row === void 0 ? 0 : asNumber$1(row["calls"]);
 	}
 	/** Add one model call to the daily counter. */
-	addUsage(identityId, day, calls, inputTokens, outputTokens) {
+	addUsage(identityId: string, day: string, calls: number, inputTokens: number, outputTokens: number) {
 		this.db.prepare(`
       INSERT INTO usage_daily (identity_id, day, calls, input_tokens, output_tokens) VALUES (?, ?, ?, ?, ?)
       ON CONFLICT(identity_id, day) DO UPDATE SET calls = calls + excluded.calls,
@@ -2415,7 +2415,7 @@ var MemoryStore = class {
 		this.db.prepare("INSERT INTO traces (at, session_id, operation, channel, detail, duration_ms, error) VALUES (?, ?, ?, ?, ?, ?, ?)").run(entry.at, entry.sessionId, entry.operation, entry.channel, JSON.stringify(entry.detail), entry.durationMs, entry.error);
 	}
 	/** Delete traces older than the retention window (Q51: 14 days). */
-	pruneTraces(before) {
+	pruneTraces(before: number) {
 		return this.db.prepare("DELETE FROM traces WHERE at < ? RETURNING id").all(before).length;
 	}
 	/** Recent traces for diagnostics. */
