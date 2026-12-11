@@ -1116,6 +1116,160 @@ console.log('\nsection 21 备份与日记镜像的外部目录');
 	plain.loom.dispose();
 }
 
+/* ── §22 Batch 3A：eval 不跑自动维护，常态与 ingest 照常 ───────── */
+console.log('\nsection 22 自动维护：eval 跳过，常态与 ingest 照常');
+{
+	const DAY = 86400000;
+	const now = Date.now();
+	const maintBase = join(base, 'maint', 'source.db');
+	snapshotTo(sourcePath, maintBase);
+
+	/** 整表指纹：任何一列变了都算变化；ORDER BY 固定，免得行序抖动被当成改动。 */
+	const dump = (path, table, order) => {
+		const db = new DatabaseSync(path, { readOnly: true });
+		try {
+			return JSON.stringify(db.prepare(`SELECT * FROM ${table} ORDER BY ${order}`).all());
+		} finally {
+			db.close();
+		}
+	};
+	const TABLES = [
+		['facts', 'id'],
+		['identities', 'id'],
+		['audit', 'id'],
+		['traces', 'id'],
+		['memory_edges', 'from_id, to_id, edge_type'],
+		['l0', 'id'],
+		['events', 'id']
+	];
+	const snapshot = (path) => Object.fromEntries(TABLES.map(([table, order]) => [table, dump(path, table, order)]));
+	const one = (path, sql, ...params) => {
+		const db = new DatabaseSync(path, { readOnly: true });
+		try {
+			return db.prepare(sql).get(...params);
+		} finally {
+			db.close();
+		}
+	};
+	const metaMap = (path) => {
+		const db = new DatabaseSync(path, { readOnly: true });
+		try {
+			return Object.fromEntries(db.prepare('SELECT key, value FROM meta').all().map((row) => [row.key, row.value]));
+		} finally {
+			db.close();
+		}
+	};
+	const OLD_TRACE_AT = now - 30 * DAY;
+	const EXPIRED_TEXT = '评测种子：这条计划早就到期了';
+	const OLDER_TEXT = '用户住在杭州西湖区 12 号楼';
+	const NEWER_TEXT = '用户住在杭州西湖区 15 号楼';
+
+	/*
+	* 种子必须真的满足维护的触发条件，否则「评测没变」只是因为什么都没得变。
+	* 三条：一条已经到期但还没被标记的事实、一对只差一个数字的同 kind 事实
+	* （scanContradictions 要 jaccard ≥ .45 且数字不一致）、一条 30 天前的 trace
+	* （保留期 14 天）。
+	*/
+	const seed = new DatabaseSync(maintBase);
+	seed.exec('PRAGMA busy_timeout = 5000');
+	const masterId = seed.prepare("SELECT id FROM identities ORDER BY role = 'master' DESC, created_at LIMIT 1").get()?.id;
+	seed.prepare(`
+		INSERT INTO facts (identity_id, text, tokens, kind, source, base, stability, stability_max, last_access_at, created_at, updated_at, ttl, expires_at, status, pinned)
+		VALUES (?, ?, '', 'plan', 'seed', 0.9, 1, 4, ?, ?, ?, 'absolute', ?, 'active', 0)
+	`).run(masterId, EXPIRED_TEXT, now, now - 20 * DAY, now - 20 * DAY, now - DAY);
+	seed.prepare(`
+		INSERT INTO facts (identity_id, text, tokens, kind, source, base, stability, stability_max, last_access_at, created_at, updated_at, ttl, expires_at, status, pinned)
+		VALUES (?, ?, '', 'fact', 'seed', 0.9, 1, 4, ?, ?, ?, 'none', NULL, 'active', 0)
+	`).run(masterId, OLDER_TEXT, now, now - 10 * DAY, now - 10 * DAY);
+	seed.prepare(`
+		INSERT INTO facts (identity_id, text, tokens, kind, source, base, stability, stability_max, last_access_at, created_at, updated_at, ttl, expires_at, status, pinned)
+		VALUES (?, ?, '', 'fact', 'seed', 0.9, 1, 4, ?, ?, ?, 'none', NULL, 'active', 0)
+	`).run(masterId, NEWER_TEXT, now, now - 5 * DAY, now - 5 * DAY);
+	seed.prepare("INSERT INTO traces (at, session_id, operation, channel, detail) VALUES (?, 'seed', 'seed', 'block', '{}')").run(OLD_TRACE_AT);
+	seed.close();
+
+	/* 前提自检：种子的每一条都真的落在维护的触发条件里。 */
+	check('种子：到期事实满足 expireDueFacts 条件', one(maintBase, "SELECT count(*) AS n FROM facts WHERE text = ? AND expires_at IS NOT NULL AND expires_at <= ? AND expired_at IS NULL AND resolved_at IS NULL AND status = 'active'", EXPIRED_TEXT, now).n === 1);
+	check('种子：冲突对是同 kind、active、未 pinned', one(maintBase, "SELECT count(*) AS n FROM facts WHERE text IN (?, ?) AND kind = 'fact' AND status = 'active' AND pinned = 0", OLDER_TEXT, NEWER_TEXT).n === 2);
+	check('种子：存在超过 14 天保留期的 trace', one(maintBase, 'SELECT count(*) AS n FROM traces WHERE operation = ? AND at < ?', 'seed', now - 14 * DAY).n === 1);
+
+	const sourceBefore = { sha: sha256(maintBase), facts: dump(maintBase, 'facts', 'id') };
+
+	/* ① eval：一拍之后，维护相关的持久化状态一个字节都不许变。 */
+	const evalTick = createLoomWithTimers({ dbPath: join(base, 'maint', 'product.db'), settleRounds: 0, config: { testMode: { enabled: true, mode: 'eval', path: maintBase } } });
+	const evalPath = evalTick.loom.settings.path;
+	check('评测捕获到维护定时器（前提）', evalTick.timers.length > 0, `${evalTick.timers.length} 个`);
+	await evalTick.loom.turn('s1', '我住在杭州的哪里', '你住在杭州西湖区。', { at: now - 60000 });
+	const evalBlock = String(evalTick.loom.memoryBlock('s1'));
+	check('评测渲染出了记忆块（前提：recall 真的跑过）', evalBlock.includes('杭州'), evalBlock.slice(0, 60));
+
+	const evalBefore = snapshot(evalPath);
+	/*
+	* 这一拍必须留下「它确实执行过」的证据，否则「什么都没变」也可能只是因为
+	* 整段 tick 被跳过了。评测里剩下的 tick 步骤都已经各自隔离（备份、日记、
+	* 索引重建、整合），只有 intake 刷新还会写 meta——所以把副本里的
+	* `intake.scanAt` 拨回 7 天前，让这一拍的刷新真的落一次盘。Batch 3D 隔离它
+	* 之后，这条断言会改成「intake 也不变」。
+	*/
+	const rewind = new DatabaseSync(evalPath);
+	rewind.exec('PRAGMA busy_timeout = 5000');
+	rewind.prepare("UPDATE meta SET value = ? WHERE key = 'intake.scanAt'").run(String(now - 7 * DAY));
+	rewind.close();
+	const evalMetaBefore = metaMap(evalPath);
+	const evalAccessedBefore = one(evalPath, 'SELECT count(*) AS n FROM facts WHERE access_count > 0').n;
+	await evalTick.timers[0].callback();
+	const evalAfter = snapshot(evalPath);
+	const evalMetaAfter = metaMap(evalPath);
+	const evalAccessedAfter = one(evalPath, 'SELECT count(*) AS n FROM facts WHERE access_count > 0').n;
+
+	for (const [table] of TABLES) check(`评测维护拍不改 ${table}`, evalAfter[table] === evalBefore[table]);
+	check('评测维护拍没有把到期事实标记过期', one(evalPath, 'SELECT expired_at FROM facts WHERE text = ?', EXPIRED_TEXT).expired_at === null);
+	check('评测维护拍没有裁掉 30 天前的 trace（诊断保留）', one(evalPath, 'SELECT count(*) AS n FROM traces WHERE operation = ?', 'seed').n === 1);
+	check('评测维护拍没有标记冲突', one(evalPath, "SELECT count(*) AS n FROM memory_edges WHERE edge_type = 'CONTRADICTS'").n === 0);
+	check('评测维护拍没有落盘访问计数', evalAccessedAfter === evalAccessedBefore, `${evalAccessedBefore} → ${evalAccessedAfter}`);
+	/*
+	* 这一拍确实跑了：tick 里剩下的 intake 刷新仍会写 meta（Batch 3D 才隔离它）。
+	* 除这两条 intake 键以外，meta 必须一字不变。
+	*/
+	const evalMetaRest = (meta) => Object.fromEntries(Object.entries(meta).filter(([key]) => !key.startsWith('intake.')));
+	check('评测这一拍确实执行了（intake 刷新仍是 Batch 3D 的范围）', evalMetaAfter['intake.scanAt'] !== evalMetaBefore['intake.scanAt'], `${evalMetaBefore['intake.scanAt']} → ${evalMetaAfter['intake.scanAt']}`);
+	check('除 intake 外评测维护拍不改 meta', JSON.stringify(evalMetaRest(evalMetaAfter)) === JSON.stringify(evalMetaRest(evalMetaBefore)));
+
+	evalTick.loom.dispose();
+	check('dispose 后工作副本已删除', !existsSync(evalPath));
+	check('dispose 后源库字节不变', sha256(maintBase) === sourceBefore.sha);
+	check('dispose 后源库 facts 未被写回访问计数', dump(maintBase, 'facts', 'id') === sourceBefore.facts);
+
+	/* ② 常态对照：同一份种子，维护必须真的改动这些持久化状态。 */
+	const plainPath = join(base, 'maint', 'plain.db');
+	snapshotTo(maintBase, plainPath);
+	const plainTick = createLoomWithTimers({ dbPath: plainPath, settleRounds: 0, config: { testMode: { enabled: false } } });
+	await plainTick.loom.turn('s1', '我住在杭州的哪里', '你住在杭州西湖区。', { at: now - 60000 });
+	const plainBlock = String(plainTick.loom.memoryBlock('s1'));
+	check('常态渲染出了记忆块（前提）', plainBlock.includes('杭州'), plainBlock.slice(0, 60));
+	const plainAccessedBefore = one(plainPath, 'SELECT count(*) AS n FROM facts WHERE access_count > 0').n;
+	await plainTick.timers[0].callback();
+	check('常态维护拍把到期事实标记过期', one(plainPath, 'SELECT expired_at FROM facts WHERE text = ?', EXPIRED_TEXT).expired_at !== null);
+	check('常态维护拍裁掉了 30 天前的 trace', one(plainPath, 'SELECT count(*) AS n FROM traces WHERE operation = ?', 'seed').n === 0);
+	check('常态维护拍把旧事实标成 disputed', one(plainPath, 'SELECT status FROM facts WHERE text = ?', OLDER_TEXT).status === 'disputed');
+	check('常态维护拍写出了 CONTRADICTS 边', one(plainPath, "SELECT count(*) AS n FROM memory_edges WHERE edge_type = 'CONTRADICTS'").n === 1);
+	check('常态维护拍落盘了访问计数', one(plainPath, 'SELECT count(*) AS n FROM facts WHERE access_count > 0').n > plainAccessedBefore, `${plainAccessedBefore} → ${one(plainPath, 'SELECT count(*) AS n FROM facts WHERE access_count > 0').n}`);
+	check('常态维护拍写了 dedup.sweptAt', metaMap(plainPath)['dedup.sweptAt'] !== undefined);
+	plainTick.loom.dispose();
+
+	/* ③ ingest 对照：建库相同样照常维护。 */
+	const ingestPath = join(base, 'maint', 'ingest.db');
+	snapshotTo(maintBase, ingestPath);
+	const ingestTick = createLoomWithTimers({ dbPath: join(base, 'maint', 'ingest-product.db'), settleRounds: 0, config: { testMode: { enabled: true, mode: 'ingest', path: ingestPath } } });
+	await ingestTick.loom.turn('s1', '我住在杭州的哪里', '你住在杭州西湖区。', { at: now - 60000 });
+	String(ingestTick.loom.memoryBlock('s1'));
+	await ingestTick.timers[0].callback();
+	check('ingest 维护照常：到期事实被标记过期', one(ingestPath, 'SELECT expired_at FROM facts WHERE text = ?', EXPIRED_TEXT).expired_at !== null);
+	check('ingest 维护照常：30 天前的 trace 被裁掉', one(ingestPath, 'SELECT count(*) AS n FROM traces WHERE operation = ?', 'seed').n === 0);
+	check('ingest 维护照常：访问计数落盘', one(ingestPath, 'SELECT count(*) AS n FROM facts WHERE access_count > 0').n > 0);
+	ingestTick.loom.dispose();
+}
+
 console.log(`\n${pass} PASS / ${fail} FAIL`);
 rmSync(base, { recursive: true, force: true });
 process.exit(fail === 0 ? 0 : 1);

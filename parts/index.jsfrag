@@ -428,7 +428,13 @@ function apply(ctx, config) {
 		if (closed || ticking) return;
 		ticking = true;
 		try {
-			engine.maintain();
+			/*
+			* 只读评测不跑自动维护。`maintain()` 会在这一拍里把到期、冲突、去重、身份
+			* 降级、访问计数和 14 天前的 trace 裁剪写进这份副本——评测中途改掉被测的
+			* 记忆，后面每一轮的起点都不一样。访问记录仍然留在引擎内存里（`#access`），
+			* 唯一的落盘出口就是这里，随工作副本一起丢弃。ingest 与常态照常。
+			*/
+			if (!evalReadOnly) engine.maintain();
 			/*
 			* 装好之后先看一眼周围有没有别人的记忆文件。放在维护里而不是只放在 apply() 里，
 			* 是因为「装好」这个时刻经常不是「用上」这个时刻：用户可能装完就关了 DSH，
