@@ -222,8 +222,12 @@ function enterTestMode(config, logger) {
 		* 都可能让两条不同的写法落在同一份产品库上。只要可靠判定相同，就拒绝启动。
 		*/
 		if (hasProductFile && sameDatabaseFile(identifyPath(configured, "testMode.path"), identifyPath(productPath, "产品的 path"))) throw sameFileRefusal(configured, productPath);
-		const dir = join(tmpdir(), `memory-loom-eval-${process.pid}-${Date.now().toString(36)}`);
-		mkdirSync(dir, { recursive: true });
+		/*
+		* 目录必须由内核原子分配：`pid + Date.now()` 在同一毫秒里会撞名，而
+		* `mkdirSync(recursive)` 撞名不报错——两个实例会共用一个目录，后一个在
+		* `wx` 写快照时抛错，再把前一个的副本一起删掉。mkdtemp 撞名会重试。
+		*/
+		const dir = mkdtempSync(join(tmpdir(), "memory-loom-eval-"));
 		const workspace = {
 			dir,
 			working: join(dir, "loom.db")
@@ -249,8 +253,7 @@ function enterTestMode(config, logger) {
 	}
 	let storePath = configured;
 	if (storePath.length === 0) {
-		const dir = join(tmpdir(), `memory-loom-ingest-${process.pid}-${Date.now().toString(36)}`);
-		mkdirSync(dir, { recursive: true });
+		const dir = mkdtempSync(join(tmpdir(), "memory-loom-ingest-"));
 		storePath = join(dir, "loom.db");
 	} else if (storePath !== ":memory:") {
 		if (hasProductFile && sameDatabaseFile(identifyPath(storePath, "testMode.path"), identifyPath(productPath, "产品的 path"))) throw sameFileRefusal(storePath, productPath);

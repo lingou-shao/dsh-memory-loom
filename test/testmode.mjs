@@ -74,9 +74,14 @@ function counts(path) {
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** eval 工作目录由本进程创建，名字里带 pid；用它核对「失败有没有留下半截目录」。 */
+/** eval 工作目录的名字前缀；mkdtemp 在后面接随机段，所以这里只按前缀观察，不靠它清理。 */
 function evalDirs() {
-	return readdirSync(tmpdir()).filter((name) => name.startsWith(`memory-loom-eval-${process.pid}-`));
+	return readdirSync(tmpdir()).filter((name) => name.startsWith('memory-loom-eval-'));
+}
+
+/** ingest 临时目录同理；它没有 dispose 清理，测试自己收尾。 */
+function ingestDirs() {
+	return readdirSync(tmpdir()).filter((name) => name.startsWith('memory-loom-ingest-'));
 }
 
 /** 一个能通过 SQLite 打开的最小源库：给路径别名测试用，不参与插件逻辑。 */
@@ -861,6 +866,70 @@ console.log('\nsection 18 挂载与维护的自动重建');
 	await tickPlain.timers[0].callback();
 	check('常态维护拍会 rebuild', indexState(tickPlainPath).signature !== plainTickState.signature);
 	tickPlain.loom.dispose();
+}
+
+/* ── §19 工作区原子唯一：同毫秒、并发、失败只清自己 ───────────── */
+console.log('\nsection 19 工作区唯一性');
+{
+	const baseline = new Set(evalDirs());
+	const made = (loom) => dirname(loom.settings.path);
+
+	/* 同一毫秒里连开五个：旧命名（pid + Date.now()）在这里必然撞名。 */
+	const rapid = [];
+	for (let i = 0; i < 5; i += 1) {
+		rapid.push(createLoom({ dbPath: join(base, 'unique', `rapid-${i}.db`), settleRounds: 0, config: { testMode: { enabled: true, mode: 'eval', path: sourcePath } } }));
+	}
+	const rapidDirs = rapid.map(made);
+	check('同毫秒连开五个：目录互不相同', new Set(rapidDirs).size === rapidDirs.length, rapidDirs.map((dir) => dir.split(/[\\/]/u).pop()).join(' '));
+	check('五个副本文件都在', rapidDirs.every((dir) => existsSync(join(dir, 'loom.db'))));
+
+	/* dispose A 不影响 B；重复 dispose 安全。 */
+	rapid[0].dispose();
+	check('dispose 第一个不影响其余四个', !existsSync(rapidDirs[0]) && rapidDirs.slice(1).every((dir) => existsSync(join(dir, 'loom.db'))));
+	let repeatThrew = false;
+	try {
+		rapid[0].dispose();
+	} catch {
+		repeatThrew = true;
+	}
+	check('重复 dispose 不抛错', !repeatThrew);
+
+	/*
+	* 多实例创建，不是文件系统压力测试：`Promise.all` 只是把创建放到同一批
+	* 微任务里，证明的是「并发创建也不会共用目录」，不证明磁盘层面的并行写安全。
+	*/
+	const concurrent = await Promise.all([0, 1, 2].map((i) => Promise.resolve().then(() => createLoom({ dbPath: join(base, 'unique', `conc-${i}.db`), settleRounds: 0, config: { testMode: { enabled: true, mode: 'eval', path: sourcePath } } }))));
+	const concurrentDirs = concurrent.map(made);
+	check('并发创建三个：目录互不相同', new Set(concurrentDirs).size === 3);
+	check('并发创建与同毫秒那批也不共用目录', concurrentDirs.every((dir) => !rapidDirs.includes(dir)));
+	for (const loom of [...rapid, ...concurrent]) loom.dispose();
+	check('全部 dispose 后没有遗留 eval 目录', evalDirs().every((name) => baseline.has(name)), evalDirs().filter((name) => !baseline.has(name)).join(' '));
+
+	/*
+	* 第二个实例初始化失败时，只能收它自己的目录：第一个实例的副本必须还在。
+	* 用工具名冲突触发——工作区已建、引擎还没开，正好落在清理窗口里。
+	*/
+	const survivor = createLoom({ dbPath: join(base, 'unique', 'survivor.db'), settleRounds: 0, config: { testMode: { enabled: true, mode: 'eval', path: sourcePath } } });
+	const survivorDir = made(survivor);
+	let collision = '';
+	try {
+		createLoom({ dbPath: join(base, 'unique', 'collide.db'), settleRounds: 0, presetTools: ['memory_search'], config: { testMode: { enabled: true, mode: 'eval', path: sourcePath } } });
+	} catch (error) {
+		collision = String(error?.message ?? error);
+	}
+	check('失败实例报了原始错误', collision.includes('工具名'), collision.slice(0, 40) || '没有抛错');
+	check('失败实例没有删掉别人的目录', existsSync(join(survivorDir, 'loom.db')));
+	check('失败实例没有留下自己的目录', evalDirs().every((name) => baseline.has(name) || join(tmpdir(), name) === survivorDir));
+	survivor.dispose();
+
+	/* ingest 的临时目录同样必须唯一（它没有 dispose 清理，这里自己收尾）。 */
+	const ingestBefore = new Set(ingestDirs());
+	const ingests = [0, 1].map((i) => createLoom({ dbPath: join(base, 'unique', `ingest-${i}.db`), settleRounds: 0, config: { testMode: { enabled: true, mode: 'ingest', path: '' } } }));
+	const ingestPaths = ingests.map((loom) => loom.settings.path);
+	check('ingest 临时目录互不相同', new Set(ingestPaths.map((path) => dirname(path))).size === 2, ingestPaths.join(' '));
+	for (const loom of ingests) loom.dispose();
+	for (const path of ingestPaths) rmSync(dirname(path), { recursive: true, force: true });
+	check('ingest 临时目录已收尾', ingestDirs().every((name) => ingestBefore.has(name)));
 }
 
 console.log(`\n${pass} PASS / ${fail} FAIL`);
