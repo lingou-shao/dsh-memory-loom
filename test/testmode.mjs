@@ -14,7 +14,7 @@
  */
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, linkSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, linkSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -999,6 +999,80 @@ console.log('\nsection 20 收尾顺序与错误传播');
 	const working = loom.settings.path;
 	loom.dispose();
 	check('正常 dispose 删掉工作区', !existsSync(working));
+}
+
+/* ── §21 备份与日记镜像：eval 不碰外部目录，常态照常 ───────────── */
+console.log('\nsection 21 备份与日记镜像的外部目录');
+{
+	/** 目录的完整指纹：文件名 + 内容哈希。少一个文件、多一个文件、改一个字节都会变。 */
+	const dirState = (dir) => readdirSync(dir).sort().map((name) => `${name}:${sha256(join(dir, name))}`).join('|');
+	const seedExternal = (dir, files) => {
+		mkdirSync(dir, { recursive: true });
+		const old = new Date(Date.now() - 30 * 86400000);
+		for (const [name, body] of files) {
+			const path = join(dir, name);
+			writeFileSync(path, body);
+			utimesSync(path, old, old);
+		}
+	};
+
+	const evalBackup = join(base, 'ext-eval', 'backups');
+	const evalDiary = join(base, 'ext-eval', 'diary');
+	seedExternal(evalBackup, [['loom-2020-01-01-0000.db', 'old-1'], ['loom-2020-01-02-0000.db', 'old-2'], ['keep.txt', 'marker']]);
+	seedExternal(evalDiary, [['2020-01-01.md', '# 旧日记'], ['keep.txt', 'marker']]);
+	const evalBackupBefore = dirState(evalBackup);
+	const evalDiaryBefore = dirState(evalDiary);
+
+	const evaluated = createLoomWithTimers({
+		dbPath: join(base, 'ext-eval', 'product.db'),
+		settleRounds: 0,
+		config: {
+			testMode: { enabled: true, mode: 'eval', path: sourcePath },
+			backup: { enabled: true, dir: evalBackup, keep: 1, everyHours: 1 },
+			diary: { mirror: true, mirrorDir: evalDiary }
+		}
+	});
+	check('eval 关掉了备份', evaluated.loom.settings.backup.enabled === false);
+	check('eval 关掉了日记镜像', evaluated.loom.settings.diary.mirror === false);
+	await evaluated.timers[0].callback();
+	const workingDir = dirname(evaluated.loom.settings.path);
+	const inside = readdirSync(workingDir).sort();
+	check('工作区里只有副本与它的边车', inside.every((name) => /^loom\.db(-wal|-shm|-journal)?$/u.test(name)), inside.join(' '));
+	evaluated.loom.dispose();
+	check('外部备份目录：清单与哈希不变（旧快照没被 prune）', dirState(evalBackup) === evalBackupBefore, dirState(evalBackup));
+	check('外部日记目录：清单与哈希不变', dirState(evalDiary) === evalDiaryBefore, dirState(evalDiary));
+
+	/* 对照：同样的配置在常态模式下必须照常备份、照常写日记镜像。 */
+	const plainBackup = join(base, 'ext-plain', 'backups');
+	const plainDiary = join(base, 'ext-plain', 'diary');
+	const plainDb = join(base, 'ext-plain', 'product.db');
+	seedExternal(plainBackup, [['loom-2020-01-01-0000.db', 'old-1'], ['loom-2020-01-02-0000.db', 'old-2'], ['keep.txt', 'marker']]);
+	snapshotTo(sourcePath, plainDb);
+	const seed = new DatabaseSync(plainDb);
+	seed.exec('PRAGMA busy_timeout = 5000');
+	seed.prepare("DELETE FROM meta WHERE key = 'backup.lastAt'").run();
+	const masterId = seed.prepare("SELECT id FROM identities ORDER BY role = 'master' DESC, created_at LIMIT 1").get()?.id;
+	seed.prepare('INSERT INTO diary (identity_id, entry, day_key, created_at) VALUES (?, ?, ?, ?)').run(masterId, '常态日记条目', '2026-05-01', Date.now());
+	seed.close();
+
+	const plain = createLoomWithTimers({
+		dbPath: plainDb,
+		settleRounds: 0,
+		config: {
+			testMode: { enabled: false },
+			backup: { enabled: true, dir: plainBackup, keep: 1, everyHours: 1 },
+			diary: { mirror: true, mirrorDir: plainDiary }
+		}
+	});
+	check('常态保留备份开关', plain.loom.settings.backup.enabled === true);
+	check('常态保留日记镜像', plain.loom.settings.diary.mirror === true);
+	await plain.timers[0].callback();
+	const plainSnapshots = readdirSync(plainBackup).filter((name) => /^loom-\d{4}-\d{2}-\d{2}-\d{4}\.db$/u.test(name));
+	check('常态写出了新快照', plainSnapshots.length === 1 && !plainSnapshots[0].startsWith('loom-2020-01-0'), plainSnapshots.join(' '));
+	check('常态按 keep 裁掉了旧快照', !existsSync(join(plainBackup, 'loom-2020-01-01-0000.db')) && !existsSync(join(plainBackup, 'loom-2020-01-02-0000.db')));
+	check('常态没有动目录里的其它文件', existsSync(join(plainBackup, 'keep.txt')));
+	check('常态写出了日记镜像', existsSync(join(plainDiary, '2026-05-01.md')), readdirSync(plainDiary).join(' '));
+	plain.loom.dispose();
 }
 
 console.log(`\n${pass} PASS / ${fail} FAIL`);

@@ -300,7 +300,16 @@ function enterTestMode(config: ConfigT, logger: Logger): TestModeWorkspace | nul
 		* 面对的是被第 12 题改过的库。
 		*/
 		config.consolidation.enabled = false;
-		logger.info(`memory-loom: testMode eval — 源库 ${configured}（只读打开取一致性快照）→ 工作副本 ${workspace.working}；写入类工具拒绝，整合关闭`);
+		/*
+		* 备份与日记镜像一起关掉：它们的落点可以是任意外部绝对路径（`backup.dir` /
+		* `diary.mirrorDir`），而 `pruneSnapshots` 还会在那个目录里**删**旧快照。
+		* 评测副本跑完就丢，这两类外部副作用没有任何用处，却能写到、删到工作区
+		* 之外。关掉之后 `diaryRoot` 为 null，引擎关闭时的 `syncDiary(1)` 也就
+		* 无事可做。ingest 与常态模式不动。
+		*/
+		config.backup.enabled = false;
+		config.diary.mirror = false;
+		logger.info(`memory-loom: testMode eval — 源库 ${configured}（只读打开取一致性快照）→ 工作副本 ${workspace.working}；写入类工具拒绝，整合关闭，备份与日记镜像关闭`);
 		return workspace;
 	}
 	let storePath = configured;
