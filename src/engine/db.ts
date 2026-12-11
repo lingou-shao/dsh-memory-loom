@@ -546,22 +546,30 @@ const SCHEMA = `
 function openDatabase(path: string): DatabaseSync {
 	if (path !== ":memory:") mkdirSync(dirname(path), { recursive: true });
 	const db = new DatabaseSync(path);
-	// WAL needs shared-memory support. Network shares, some FUSE mounts and a few
-	// corporate roaming homes refuse it, and a throw here would take the whole
-	// profile down before a single turn is recorded. Fall back to the rollback
-	// journal instead: slower, but the store still works.
+	/* 打开之后任何一步失败都要关连接：迁移可能抛，泄漏的句柄会让副本删不掉。 */
 	try {
-		db.exec("PRAGMA journal_mode = WAL");
-	} catch {
+		// WAL needs shared-memory support. Network shares, some FUSE mounts and a few
+		// corporate roaming homes refuse it, and a throw here would take the whole
+		// profile down before a single turn is recorded. Fall back to the rollback
+		// journal instead: slower, but the store still works.
 		try {
-			db.exec("PRAGMA journal_mode = DELETE");
+			db.exec("PRAGMA journal_mode = WAL");
+		} catch {
+			try {
+				db.exec("PRAGMA journal_mode = DELETE");
+			} catch {}
+		}
+		db.exec("PRAGMA synchronous = NORMAL");
+		db.exec("PRAGMA foreign_keys = ON");
+		db.exec("PRAGMA busy_timeout = 5000");
+		migrate(db);
+		return db;
+	} catch (error) {
+		try {
+			db.close();
 		} catch {}
+		throw error;
 	}
-	db.exec("PRAGMA synchronous = NORMAL");
-	db.exec("PRAGMA foreign_keys = ON");
-	db.exec("PRAGMA busy_timeout = 5000");
-	migrate(db);
-	return db;
 }
 /**
 * Add a column to an existing table when it is missing.

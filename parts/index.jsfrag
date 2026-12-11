@@ -33,34 +33,8 @@ function apply(ctx, config) {
 	* return. One renamer instead of 21 call sites — see `renameToolNames`.
 	*/
 	const rename = (text) => renameToolNames(text, config.toolPrefix);
-	/*
-	* Refuse early, in words a person can act on.
-	*
-	* The host keys tools by name (`NamedEntries.insert` throws on a duplicate)
-	* and a throw from `apply()` rolls the *whole* plugin back — not just the
-	* colliding tool. At least four memory plugins in this ecosystem ship
-	* `memory_search` / `memory_write` / `memory_forget`, so this is the likely
-	* first failure a new user hits, and the host's own message names neither
-	* the cause nor a way out.
-	*
-	* Checking all 15 up front (rather than letting `register` fail) also means
-	* the message is the same no matter which name collides first.
-	*/
-	if (config.toolPrefix === DEFAULT_TOOL_PREFIX) {
-		const taken = TOOL_SUFFIXES.map((suffix) => `${DEFAULT_TOOL_PREFIX}${suffix}`).find((name) => {
-			const existing = ctx.tools.get(name);
-			return existing !== void 0 && !OWN_TOOLS.has(existing);
-		});
-		if (taken !== void 0) throw new Error([
-			`memory-loom: 工具名 ${taken} 已被另一个插件占用（多半是另一个记忆插件）。`,
-			"DSH 的工具名全局唯一，重名会让整个插件加载失败——所以这一版不会半残运行，也不会顶掉对方。",
-			"两种解法，任选一种：",
-			"  ① 二选一：dsh plugin --profile <你的 profile> remove <那个记忆插件>（它的记忆文件不会被删除，以后装回来还在）",
-			`  ② 共存：在 profile 的 cordis.patch.yml 给本插件设置 toolPrefix: loom_，本插件改用 loom_search 等名字，两套记忆各自保留（代价见 README「和别的记忆插件一起装」）`
-		].join("\n"));
-	}
-	const engineConfig = toEngineConfig(config);
-	const bridge = createLlmBridge(ctx, config);
+	/** eval 只在丢弃的副本上跑：任何自动 rebuild 都不该改这份索引。 */
+	const evalReadOnly = config.testMode.enabled && testModeOf(config) === "eval";
 	/** The zone every conversation in this deployment is dated in. */
 	const timezone = (() => {
 		if (config.timezone.trim().length > 0) return config.timezone.trim();
@@ -70,10 +44,45 @@ function apply(ctx, config) {
 			return null;
 		}
 	})();
-	/** The readable diary mirror, resolved against `path` instead of any absolute location. */
-	const diaryRoot = config.diary.mirror ? diaryMirrorRoot(config.path, config.diary.mirrorDir) : null;
+	let closed = false;
 	let engine;
+	let indexStore;
+	/*
+	* 到 store effect 注册成功，中间每一步都可能失败：工具名冲突、引擎打不开、索引
+	* 初始化不了、日记镜像写不出去。任何一步抛出去之前都要把副本收掉，否则临时目录
+	* 里会留一整份数据库。两个变量在 catch 里用可选链读——失败时可能还没赋值。
+	*/
 	try {
+		/*
+		* Refuse early, in words a person can act on.
+		*
+		* The host keys tools by name (`NamedEntries.insert` throws on a duplicate)
+		* and a throw from `apply()` rolls the *whole* plugin back — not just the
+		* colliding tool. At least four memory plugins in this ecosystem ship
+		* `memory_search` / `memory_write` / `memory_forget`, so this is the likely
+		* first failure a new user hits, and the host's own message names neither
+		* the cause nor a way out.
+		*
+		* Checking all 15 up front (rather than letting `register` fail) also means
+		* the message is the same no matter which name collides first.
+		*/
+		if (config.toolPrefix === DEFAULT_TOOL_PREFIX) {
+			const taken = TOOL_SUFFIXES.map((suffix) => `${DEFAULT_TOOL_PREFIX}${suffix}`).find((name) => {
+				const existing = ctx.tools.get(name);
+				return existing !== void 0 && !OWN_TOOLS.has(existing);
+			});
+			if (taken !== void 0) throw new Error([
+				`memory-loom: 工具名 ${taken} 已被另一个插件占用（多半是另一个记忆插件）。`,
+				"DSH 的工具名全局唯一，重名会让整个插件加载失败——所以这一版不会半残运行，也不会顶掉对方。",
+				"两种解法，任选一种：",
+				"  ① 二选一：dsh plugin --profile <你的 profile> remove <那个记忆插件>（它的记忆文件不会被删除，以后装回来还在）",
+				`  ② 共存：在 profile 的 cordis.patch.yml 给本插件设置 toolPrefix: loom_，本插件改用 loom_search 等名字，两套记忆各自保留（代价见 README「和别的记忆插件一起装」）`
+			].join("\n"));
+		}
+		const engineConfig = toEngineConfig(config);
+		const bridge = createLlmBridge(ctx, config);
+		/** The readable diary mirror, resolved against `path` instead of any absolute location. */
+		const diaryRoot = config.diary.mirror ? diaryMirrorRoot(config.path, config.diary.mirrorDir) : null;
 		engine = MemoryEngine.open({
 			path: config.path,
 			config: engineConfig,
@@ -82,57 +91,43 @@ function apply(ctx, config) {
 			timezone,
 			diaryRoot
 		});
-	} catch (error) {
-		/* 初始化中途失败也要收掉评测副本，否则临时目录会留到下次清理。 */
-		cleanupWorkspace?.();
-		throw error;
-	}
-	/** The hook index shares the engine's connection; `engine.close()` closes both. */
-	let indexStore;
-	try {
+		/** The hook index shares the engine's connection; `engine.close()` closes both. */
 		indexStore = new HookIndex(engine.store.db, {
 			...config.index,
 			locale: config.locale
 		}, () => engine.now());
+		/*
+		* 记下「这次真正跑起来的是哪一版」。升级后没重启时，新代码根本不会执行到这里，
+		* 所以这一行同时也是升级是否真的生效的证据：医生里显示的运行版本永远不会撒谎。
+		* 上一次的值另存一份——升级第一次启动之后，用户能看见「库上次由 0.2.12 打开」。
+		*/
+		try {
+			const previous = engine.store.getMeta("runtime.version");
+			if (previous !== BUILD_VERSION) {
+				if (previous !== void 0) engine.store.setMeta("runtime.previousVersion", previous);
+				engine.store.setMeta("runtime.version", BUILD_VERSION);
+			}
+		} catch (error) {
+			logger.warn(`memory-loom: 记不下运行版本（${String(error?.message ?? error)}），不影响记忆`);
+		}
+		if (diaryRoot !== null) {
+			const written = engine.syncDiary(config.diary.mirrorDays);
+			logger.info(`diary mirror at ${diaryRoot}${written.length > 0 ? ` (${written.length} day file(s) written)` : ""}`);
+		}
+		ctx.effect(() => () => {
+			closed = true;
+			/*
+			* 先关引擎（连接），再删工作副本：Windows 上还开着的 SQLite 文件删不掉。
+			* 清理只删本实例自己的目录与边车，重复 dispose 安全。
+			*/
+			engine.close();
+			cleanupWorkspace?.();
+		}, "memory-loom:store");
 	} catch (error) {
-		engine.close();
+		engine?.close();
 		cleanupWorkspace?.();
 		throw error;
 	}
-	/*
-	* 记下「这次真正跑起来的是哪一版」。升级后没重启时，新代码根本不会执行到这里，
-	* 所以这一行同时也是升级是否真的生效的证据：医生里显示的运行版本永远不会撒谎。
-	* 上一次的值另存一份——升级第一次启动之后，用户能看见「库上次由 0.2.12 打开」。
-	*/
-	try {
-		const previous = engine.store.getMeta("runtime.version");
-		if (previous !== BUILD_VERSION) {
-			if (previous !== void 0) engine.store.setMeta("runtime.previousVersion", previous);
-			engine.store.setMeta("runtime.version", BUILD_VERSION);
-		}
-	} catch (error) {
-		logger.warn(`memory-loom: 记不下运行版本（${String(error?.message ?? error)}），不影响记忆`);
-	}
-	if (diaryRoot !== null) {
-		try {
-			const written = engine.syncDiary(config.diary.mirrorDays);
-			logger.info(`diary mirror at ${diaryRoot}${written.length > 0 ? ` (${written.length} day file(s) written)` : ""}`);
-		} catch (error) {
-			engine.close();
-			cleanupWorkspace?.();
-			throw error;
-		}
-	}
-	let closed = false;
-	ctx.effect(() => () => {
-		closed = true;
-		/*
-		* 先关引擎（连接），再删工作副本：Windows 上还开着的 SQLite 文件删不掉。
-		* 清理只删本实例自己的目录与边车，重复 dispose 安全。
-		*/
-		engine.close();
-		cleanupWorkspace?.();
-	}, "memory-loom:store");
 	ctx.systemPrompt.section({
 		name: "memory-loom:protocol",
 		order: config.prompt.protocolOrder,
@@ -299,7 +294,7 @@ function apply(ctx, config) {
 				text: guardPrompt("hooks", () => {
 					const identityId = engine.identityOf(sessionId).id;
 					const has = engine.store.db.prepare("SELECT 1 AS hit FROM loom_hooks WHERE identity_id = ? AND resident = 1 LIMIT 1").get(identityId);
-					if (has === void 0) indexStore.rebuild(identityId);
+					if (has === void 0 && !evalReadOnly) indexStore.rebuild(identityId);
 					return indexStore.render(identityId);
 				}),
 				interpolate: false
@@ -468,7 +463,7 @@ function apply(ctx, config) {
 			} catch (error) {
 				logger.warn(`memory-loom: snapshot failed: ${String(error)}`);
 			}
-			if (config.index.rebuildMinutes > 0 && Date.now() - lastIndexRebuild >= config.index.rebuildMinutes * 60000) {
+			if (!evalReadOnly && config.index.rebuildMinutes > 0 && Date.now() - lastIndexRebuild >= config.index.rebuildMinutes * 60000) {
 				lastIndexRebuild = Date.now();
 				try {
 					for (const row of engine.store.db.prepare("SELECT DISTINCT identity_id FROM loom_hooks").all()) indexStore.rebuild(row.identity_id);

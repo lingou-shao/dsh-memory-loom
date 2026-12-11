@@ -32,12 +32,21 @@ var MemoryEngine = class MemoryEngine {
 		this.#diaryRoot = options.diaryRoot ?? null;
 		this.#timezone = options.timezone ?? null;
 		this.store = new MemoryStore(openDatabase(options.path));
-		const now = this.now();
-		this.store.ensureMaster(MASTER_ID, options.ownerName ?? "主人", now);
-		seedPersona(this.store, now);
+		/*
+		* 构造失败必须把刚打开的连接关掉：调用方拿不到这个实例，也就没人能替它
+		* close。测试模式的副本清理要把文件删干净，Windows 上还开着的句柄删不掉。
+		*/
 		try {
-			this.store.backfillEventBody(this.config.retrieval);
-		} catch {}
+			const now = this.now();
+			this.store.ensureMaster(MASTER_ID, options.ownerName ?? "主人", now);
+			seedPersona(this.store, now);
+			try {
+				this.store.backfillEventBody(this.config.retrieval);
+			} catch {}
+		} catch (error) {
+			this.store.close();
+			throw error;
+		}
 	}
 	/**
 	* Open (or create) the store at `options.path`.

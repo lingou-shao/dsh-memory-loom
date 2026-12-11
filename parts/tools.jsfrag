@@ -632,7 +632,13 @@ function buildTools(deps) {
 				if (!found.ok) return `没有取到：${found.reason}`;
 				const sliced = sliceByTokens(found.text, offset, deps.config.index.expandBudgetTokens);
 				if (sliced.piece.length === 0) return `第 ${offset + 1} 字之后没有内容了（全文 ${found.chars} 字）。`;
-				if (offset === 0) deps.index.noteAccess(identityId, ref);
+				/*
+				* 评测里读正文也必须无副作用：noteAccess 会改 access_count，而它参与
+				* 下一次 rebuild 的分数（钩子排序、驻留选择都会变）。正文照常返回，
+				* 计数不记——读取不改变后续评测的起始状态。
+				*/
+				const readOnly = deps.config.testMode?.enabled === true && testModeOf(deps.config) === "eval";
+				if (offset === 0 && !readOnly) deps.index.noteAccess(identityId, ref);
 				return expandFooter(deps.config, ref, offset, { ...sliced, label: found.label, chars: found.chars });
 			}
 		}),

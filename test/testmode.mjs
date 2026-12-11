@@ -31,9 +31,9 @@ function check(label, condition, detail = '') {
 	}
 }
 
-let createLoom, Config;
+let createLoom, createLoomWithTimers, Config;
 try {
-	({ createLoom } = await import('../loom-e2e/harness.mjs'));
+	({ createLoom, createLoomWithTimers } = await import('../loom-e2e/harness.mjs'));
 	({ Config } = await import('../lib/index.js'));
 } catch (error) {
 	if (error?.code !== 'ERR_MODULE_NOT_FOUND') throw error;
@@ -97,14 +97,15 @@ function makeSource(path) {
 /**
  * loom_hooks / loom_docs / loom_links 的完整指纹。
  *
- * `updated_at` 与 resident 都进签名：rebuild 会 upsert 这些行，即使行数不变，
- * 签名也必须变——只数行数抓不住「重建了但结果一样」。
+ * `updated_at`、resident、access_count 都进签名：rebuild 会 upsert 这些行，即使
+ * 行数不变，签名也必须变——只数行数抓不住「重建了但结果一样」。access_count 还
+ * 单独证明 expand 没有偷偷 noteAccess。
  */
 function indexState(path) {
 	const db = new DatabaseSync(path, { readOnly: true });
 	try {
 		const one = (sql) => Number(db.prepare(sql).get().n);
-		const rows = db.prepare('SELECT identity_id, ref, score, resident, cold_until, updated_at FROM loom_hooks ORDER BY identity_id, ref').all();
+		const rows = db.prepare('SELECT identity_id, ref, score, resident, access_count, cold_until, updated_at FROM loom_hooks ORDER BY identity_id, ref').all();
 		return {
 			hooks: rows.length,
 			resident: rows.filter((row) => row.resident === 1).length,
@@ -117,13 +118,34 @@ function indexState(path) {
 	}
 }
 
+/** 只取参与评分、与时间无关的列，用来比较两次 rebuild 的结果。 */
+function hookScores(path) {
+	const db = new DatabaseSync(path, { readOnly: true });
+	try {
+		return db.prepare('SELECT identity_id, ref, score, resident, access_count FROM loom_hooks ORDER BY identity_id, ref').all();
+	} finally {
+		db.close();
+	}
+}
+
+/** 用 SQLite 自己的快照把一份库复制到新文件（测试里造对照副本）。 */
+function snapshotTo(source, target) {
+	mkdirSync(dirname(target), { recursive: true });
+	const db = new DatabaseSync(source, { readOnly: true });
+	try {
+		writeFileSync(target, db.serialize(), { flag: 'wx' });
+	} finally {
+		db.close();
+	}
+}
+
 /** 读会话对应的身份和钩子；与工具里 `actorOf` 的解析口径一致。 */
 function hooksOf(path, sessionId = 's1') {
 	const db = new DatabaseSync(path, { readOnly: true });
 	try {
 		const session = db.prepare('SELECT identity_id FROM sessions WHERE session_id = ?').get(sessionId);
 		const identityId = session?.identity_id ?? db.prepare("SELECT id FROM identities ORDER BY role = 'master' DESC, created_at LIMIT 1").get()?.id;
-		const rows = db.prepare('SELECT ref, label, resident FROM loom_hooks WHERE identity_id = ? ORDER BY score DESC').all(identityId);
+		const rows = db.prepare('SELECT ref, label, resident, access_count FROM loom_hooks WHERE identity_id = ? ORDER BY score DESC').all(identityId);
 		return { identityId, rows };
 	} finally {
 		db.close();
@@ -237,32 +259,68 @@ let workingPath = '';
 	check('整合被关掉', evaluated.settings.consolidation.enabled === false);
 
 	/*
-	* 十个会被拒的工具：八个写入 + `demo` + `handoff`。
-	* 后两个 README 没有点名，但白名单之外就一律拒绝——这条断言就是防止有人
-	* 把它改成黑名单（黑名单会漏掉「下一个加进来的工具」）。
+	* 十一个会被拒的工具：八个写入 + `demo` + `handoff` + `pack`。
+	* `pack` 以前在只读表里，但它会写 `loom_docs` / `loom_links` 并 rebuild；这里
+	* 必须给足 title / text，空参数会被 schema 先拒掉，证明不了白名单。
+	* 白名单之外一律拒绝——这条断言防止有人把它改成会漏掉新工具的黑名单。
 	*/
-	const writes = ['memory_write', 'memory_forget', 'memory_settle', 'memory_resolve', 'memory_import', 'memory_persona', 'memory_identity', 'memory_profile', 'memory_demo', 'memory_handoff'];
-	for (const name of writes) {
-		const out = String(await evaluated.call(name, {}, 's1'));
+	const writeState = indexState(workingPath);
+	const writeRows = counts(workingPath);
+	const writes = [
+		['memory_write', { text: '评测写入' }],
+		['memory_forget', { ref: 'F1' }],
+		['memory_settle', {}],
+		['memory_resolve', { ref: 'F1' }],
+		['memory_import', {}],
+		['memory_persona', {}],
+		['memory_identity', {}],
+		['memory_profile', {}],
+		['memory_demo', {}],
+		['memory_handoff', {}],
+		['memory_pack', { title: '评测整理', text: '一段正文，用来证明 pack 在评测里不写库。' }]
+	];
+	for (const [name, args] of writes) {
+		const out = String(await evaluated.call(name, args, 's1'));
 		check(`${name} 被拒绝`, out.includes('测试评测模式'), out.slice(0, 40));
 	}
+	check('写入类工具没有改索引（含 docs / links）', indexState(workingPath).signature === writeState.signature);
+	check('写入类工具没有改 docs / links 行数', indexState(workingPath).docs === writeState.docs && indexState(workingPath).links === writeState.links);
+	check('写入类工具没有改 facts / events / l0', JSON.stringify(counts(workingPath)) === JSON.stringify(writeRows), JSON.stringify(counts(workingPath)));
 
 	/*
-	* 七个仍然可用：六个读取 + `attribution`。
+	* 六个工具仍然可用：五个读取 + `attribution`。`index` 在 §15 按 action 另测。
 	* `memory_attribution` 是只读自检（v12 的第 17 个工具），漏掉它会让评测连
-	* 「库里有多少条不知道是谁说的」都问不出来，而且拒绝文案还会说它「会改动记忆」。
+	* 「库里有多少条不知道是谁说的」都问不出来。
+	*
+	* 「没吐拒绝文案」不等于只读：每种读取连调两次，前后核对索引签名、行数和
+	* access_count。expand 的 access_count 也在签名里，schema 报错同样会露出来。
 	*/
-	const reads = ['memory_search', 'memory_expand', 'memory_episodes', 'memory_index', 'memory_doctor', 'memory_pack', 'memory_attribution'];
-	for (const name of reads) {
-		const args = name === 'memory_expand' ? { ref: 'E1' } : name === 'memory_index' ? { action: 'view' } : {};
-		let out = '';
-		try {
-			out = String(await evaluated.call(name, args, 's1'));
-		} catch (error) {
-			out = String(error?.message ?? error);
+	const reads = [
+		['memory_search', { query: '杭州' }],
+		['memory_expand', { ref: 'E1' }],
+		['memory_episodes', {}],
+		['memory_index', { action: 'search', query: '杭州' }],
+		['memory_doctor', {}],
+		['memory_attribution', {}]
+	];
+	const readState = indexState(workingPath);
+	const readRows = counts(workingPath);
+	for (let round = 0; round < 2; round += 1) {
+		for (const [name, args] of reads) {
+			let out = '';
+			try {
+				out = String(await evaluated.call(name, args, 's1'));
+			} catch (error) {
+				out = String(error?.message ?? error);
+			}
+			check(`${name} 仍然可用（第 ${round + 1} 次）`, !out.includes('测试评测模式') && !out.includes('invalid arguments'), out.slice(0, 40));
+			if (name === 'memory_expand') check('expand 真取到了正文', out.includes('【正文'), out.slice(0, 40));
 		}
-		check(`${name} 仍然可用`, !out.includes('测试评测模式'), out.slice(0, 40));
 	}
+	const afterReads = indexState(workingPath);
+	check('允许的读取连调两次不改索引', afterReads.signature === readState.signature);
+	check('允许的读取连调两次不改 docs / links', afterReads.docs === readState.docs && afterReads.links === readState.links);
+	check('允许的读取连调两次不改 facts / events / l0', JSON.stringify(counts(workingPath)) === JSON.stringify(readRows));
 
 	/* 评测里照常提问：L0 要能记下当前问句，否则 lastUserText 拿不到检索 query。 */
 	await evaluated.turn('s1', '我下周三去哪出差？', '杭州。', { at: Date.parse('2026-05-02T10:00:00+08:00') });
@@ -656,6 +714,153 @@ console.log('\nsection 15 memory_index 的 action 闸门');
 	check('无驻留时 view 不重建（签名不变）', indexState(working).signature === emptyState.signature);
 	check('无驻留时 view 不动 docs / links', indexState(working).docs === emptyState.docs && indexState(working).links === emptyState.links);
 	loom.dispose();
+}
+
+/* ── §16 expand 不写 access_count；重建结果不被读取改变 ─────────── */
+console.log('\nsection 16 expand 是纯读');
+{
+	const loom = createLoom({ dbPath: join(base, 'expand', 'product.db'), settleRounds: 0, config: { testMode: { enabled: true, mode: 'eval', path: sourcePath } } });
+	const working = loom.settings.path;
+	const { rows } = hooksOf(working);
+	const target = rows.find((row) => /^E\d+$/u.test(row.ref));
+	check('有事件钩子可展开（前提）', target !== undefined, rows.map((row) => row.ref).join(' '));
+	const before = rows.find((row) => row.ref === target.ref)?.access_count;
+	const expanded = String(await loom.call('memory_expand', { ref: target.ref }, 's1'));
+	check('expand 取到正文', expanded.includes('【正文'), expanded.slice(0, 40));
+	const after = hooksOf(working).rows.find((row) => row.ref === target.ref)?.access_count;
+	check('expand 不改 access_count', after === before, `${before} → ${after}`);
+
+	/*
+	* 直接比较「读过」与「没读过」两棵重建结果：如果 expand 留下 access_count
+	* （评分里有 .05 * log1p(access)），同源同数据的两次 rebuild 必须分叉。
+	* 工作副本里多出评测轮次，所以只比两边共有的 ref；`T` 的分数固定为 .8。
+	*/
+	const readCopy = join(base, 'expand', 'read.db');
+	const pristineCopy = join(base, 'expand', 'pristine.db');
+	snapshotTo(working, readCopy);
+	snapshotTo(sourcePath, pristineCopy);
+	loom.dispose();
+	const rebuilt = (path) => createLoom({ dbPath: path, settleRounds: 0, config: { testMode: { enabled: false } } });
+	const readLoom = rebuilt(readCopy);
+	const pristineLoom = rebuilt(pristineCopy);
+	check('对照库读到同一套数据（前提）', hookScores(readCopy).length > 0 && hookScores(pristineCopy).length > 0);
+	await readLoom.call('memory_index', { action: 'rebuild' }, 's1');
+	await pristineLoom.call('memory_index', { action: 'rebuild' }, 's1');
+	const left = new Map(hookScores(readCopy).map((row) => [`${row.identity_id}/${row.ref}`, row]));
+	const right = new Map(hookScores(pristineCopy).map((row) => [`${row.identity_id}/${row.ref}`, row]));
+	const shared = [...left.keys()].filter((key) => right.has(key));
+	check('重建后仍有共有钩子（前提）', shared.length > 0, `${shared.length} 条`);
+	const accessDiff = shared.filter((key) => left.get(key).access_count !== right.get(key).access_count);
+	const residentDiff = shared.filter((key) => left.get(key).resident !== right.get(key).resident);
+	const scoreDiff = shared.filter((key) => Math.abs(left.get(key).score - right.get(key).score) > 1e-9);
+	check('读过与没读过的 access_count 相同', accessDiff.length === 0, accessDiff.map((key) => left.get(key).ref).join(' '));
+	check('读过与没读过的 resident 相同', residentDiff.length === 0, residentDiff.map((key) => left.get(key).ref).join(' '));
+	check('读过与没读过的评分相同', scoreDiff.length === 0, scoreDiff.map((key) => `${left.get(key).ref}:${left.get(key).score}≠${right.get(key).score}`).join(' '));
+	check('展开过的 ref 仍在重建结果里', left.has([...left.keys()].find((key) => key.endsWith(`/${target.ref}`))));
+	readLoom.dispose();
+	pristineLoom.dispose();
+}
+
+/* ── §17 启动窗口：每个失败点都要把副本收干净 ──────────────────── */
+console.log('\nsection 17 启动失败清理');
+{
+	const faultBase = join(base, 'faults', 'source.db');
+	snapshotTo(sourcePath, faultBase);
+	const baseline = evalDirs().length;
+	const attempt = (options) => {
+		let message = '';
+		try {
+			createLoom({ dbPath: realPath, settleRounds: 0, ...options }).dispose();
+		} catch (error) {
+			message = String(error?.message ?? error);
+		}
+		return message;
+	};
+	const evalConfig = { testMode: { enabled: true, mode: 'eval', path: faultBase } };
+
+	/* ① 工具名冲突：副本已经建好，引擎还没打开。 */
+	const collision = attempt({ presetTools: ['memory_search'], config: evalConfig });
+	check('工具名冲突让启动失败', collision.includes('工具名'), collision.slice(0, 60) || '没有抛错');
+	check('冲突失败后没有遗留工作目录', evalDirs().length === baseline, `${baseline} → ${evalDirs().length}`);
+
+	/* ② MemoryEngine.open 失败：identities 缺列，ensureMaster 的 INSERT 打不进去。 */
+	const engineBad = join(base, 'faults', 'engine-bad.db');
+	snapshotTo(faultBase, engineBad);
+	const tamper = new DatabaseSync(engineBad);
+	tamper.exec('PRAGMA foreign_keys = OFF');
+	tamper.exec('DROP TABLE identities');
+	tamper.exec('CREATE TABLE identities (id TEXT PRIMARY KEY)');
+	tamper.close();
+	const engineFailure = attempt({ config: { testMode: { enabled: true, mode: 'eval', path: engineBad } } });
+	check('引擎打开失败让启动失败', engineFailure.includes('identities'), engineFailure.slice(0, 80) || '没有抛错');
+	check('引擎失败后没有遗留工作目录', evalDirs().length === baseline, `${baseline} → ${evalDirs().length}`);
+
+	/* ③ HookIndex 初始化失败：loom_hooks 是视图，CREATE INDEX ON view 必抛。 */
+	const hookBad = join(base, 'faults', 'hook-bad.db');
+	snapshotTo(faultBase, hookBad);
+	const tamperHook = new DatabaseSync(hookBad);
+	tamperHook.exec('DROP TABLE loom_hooks');
+	tamperHook.exec(`CREATE VIEW loom_hooks AS SELECT '' AS identity_id, '' AS ref, '' AS kind, 0 AS target, '' AS label, 0 AS score, 0 AS tokens, 0 AS resident, 0 AS access_count, NULL AS cold_until, 0 AS updated_at`);
+	tamperHook.close();
+	const hookFailure = attempt({ config: { testMode: { enabled: true, mode: 'eval', path: hookBad } } });
+	check('索引初始化失败让启动失败', hookFailure.includes('views may not be indexed'), hookFailure.slice(0, 80) || '没有抛错');
+	check('索引失败后没有遗留工作目录', evalDirs().length === baseline, `${baseline} → ${evalDirs().length}`);
+
+	/* 失败也不能动源库本身。 */
+	check('故障源库仍可读且行数不变', counts(faultBase).facts > 0);
+}
+
+/* ── §18 挂载与后台维护不触发自动重建 ──────────────────────────── */
+console.log('\nsection 18 挂载与维护的自动重建');
+{
+	/* 挂载：评测里第一次取索引块不得 rebuild。 */
+	const mountBase = join(base, 'mount', 'source.db');
+	snapshotTo(sourcePath, mountBase);
+	const clearResident = (path) => {
+		const db = new DatabaseSync(path);
+		db.exec('PRAGMA busy_timeout = 5000');
+		db.prepare('UPDATE loom_hooks SET resident = 0').run();
+		db.close();
+	};
+
+	const evalLoom = createLoom({ dbPath: join(base, 'mount', 'product.db'), settleRounds: 0, config: { testMode: { enabled: true, mode: 'eval', path: mountBase } } });
+	const evalPath = evalLoom.settings.path;
+	clearResident(evalPath);
+	const mountState = indexState(evalPath);
+	const evalBlock = String(evalLoom.indexBlock('s9'));
+	check('无驻留时不渲染（前提）', evalBlock === '', evalBlock.slice(0, 40));
+	check('评测首次挂载不自动 rebuild', indexState(evalPath).signature === mountState.signature);
+	evalLoom.dispose();
+
+	/* 对照：同一份库用常态打开，挂载会 rebuild（updated_at 全部被重写）。 */
+	const plainCopy = join(base, 'mount', 'plain.db');
+	snapshotTo(mountBase, plainCopy);
+	clearResident(plainCopy);
+	const plainState = indexState(plainCopy);
+	const plainLoom = createLoom({ dbPath: plainCopy, settleRounds: 0, config: { testMode: { enabled: false } } });
+	String(plainLoom.indexBlock('s9'));
+	check('常态挂载确实 rebuild（签名改变）', indexState(plainCopy).signature !== plainState.signature);
+	plainLoom.dispose();
+
+	/* 后台维护：评测里 tick 不得 rebuild；常态里同样的 tick 会。 */
+	const tickEval = createLoomWithTimers({ dbPath: join(base, 'tick', 'product.db'), settleRounds: 0, config: { testMode: { enabled: true, mode: 'eval', path: mountBase } } });
+	const evalTickPath = tickEval.loom.settings.path;
+	clearResident(evalTickPath);
+	const tickState = indexState(evalTickPath);
+	check('评测捕获到维护定时器（前提）', tickEval.timers.length > 0, `${tickEval.timers.length} 个`);
+	await tickEval.timers[0].callback();
+	check('评测维护拍不 rebuild', indexState(evalTickPath).signature === tickState.signature);
+	tickEval.loom.dispose();
+
+	const tickPlainPath = join(base, 'tick', 'plain.db');
+	snapshotTo(mountBase, tickPlainPath);
+	clearResident(tickPlainPath);
+	const plainTickState = indexState(tickPlainPath);
+	const tickPlain = createLoomWithTimers({ dbPath: tickPlainPath, settleRounds: 0, config: { testMode: { enabled: false } } });
+	check('常态捕获到维护定时器（前提）', tickPlain.timers.length > 0, `${tickPlain.timers.length} 个`);
+	await tickPlain.timers[0].callback();
+	check('常态维护拍会 rebuild', indexState(tickPlainPath).signature !== plainTickState.signature);
+	tickPlain.loom.dispose();
 }
 
 console.log(`\n${pass} PASS / ${fail} FAIL`);

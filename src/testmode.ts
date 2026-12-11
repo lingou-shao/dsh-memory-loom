@@ -12,6 +12,9 @@ import type { ToolDefinition } from "@deepseek-ai/dsh-tools";
 *
 * `index` 在这里只是「工具名在白名单里」；它自己的 action 另有更细的闸门
 * （`testIndexActionAllowed`），激励在真正的执行入口而不是这张表。
+*
+* `pack` 不在表里：它调 `index.pack()`，会写 `loom_docs` / `loom_links` 并重建
+* 索引——名字听着像读，实际是写。
 */
 const TEST_READ_ONLY_SUFFIXES = /* @__PURE__ */ new Set([
 	"search",
@@ -19,7 +22,6 @@ const TEST_READ_ONLY_SUFFIXES = /* @__PURE__ */ new Set([
 	"index",
 	"doctor",
 	"episodes",
-	"pack",
 	"attribution"
 ]);
 /** testMode 在两相解析后被追加的运行时字段：schema 与冻结 d.ts 都没有；ingest 只写 resolvedPath，tools.ts 的 doctor 用 ?? "?" 吸收。 */

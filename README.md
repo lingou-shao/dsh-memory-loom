@@ -970,10 +970,10 @@ testMode:
 
 - **一致性快照**：用 SQLite 自己的 `serialize()` 取一份完整镜像（含未 checkpoint 的 WAL 页）写进工作副本，只读打开源库一次，之后不再碰它；不退回 main / `-wal` / `-shm` 三次文件复制（那不是原子快照）。代价是 SQLite 读 WAL 时可能在源库目录里建 / 更新 `-shm` 与空 `-wal`，主文件业务内容不变，`test/testmode.mjs` 按字节断言；
 - 副本有独立的临时目录，`dispose` 在引擎关闭之后删除副本、它的 `-wal` / `-shm` / `-journal` 和这个目录本身；重复 `dispose` 安全，初始化中途失败也会收掉；删不掉时目录原样保留并打 warn（含路径），不假装成功；
-- 写入类工具（`memory_write` / `forget` / `settle` / `resolve` / `import` / `persona` / `identity` / `profile` / `demo` / `handoff`）一律返回拒绝文案，不写任何东西；`memory_index` 只放行 `search` 与 `view`（`view` 只读当前驻留、不触发自动 rebuild），`promote` / `rebuild` / `gc` 拒绝——闸门在执行入口按 action 判定，缺失 / 未知 / 大小写不对也拒绝，不落进写分支；其余读取类（`search` / `expand` / `episodes` / `doctor` / `pack` / `attribution`）照常；
+- 写入类工具（`memory_write` / `forget` / `settle` / `resolve` / `import` / `persona` / `identity` / `profile` / `demo` / `handoff` / `pack`）一律返回拒绝文案，不写任何东西——`pack` 看着像读，实际会写 `loom_docs` / `loom_links` 并重建索引；`memory_index` 只放行 `search` 与 `view`（`view` 只读当前驻留、不触发自动 rebuild），`promote` / `rebuild` / `gc` 拒绝——闸门在执行入口按 action 判定，缺失 / 未知 / 大小写不对也拒绝，不落进写分支；其余读取类（`search` / `expand` / `episodes` / `doctor` / `attribution`）照常，`expand` 在评测里不写 `access_count`；
 - **整合关闭**：已有的事实和事件在整场评测里不新增。不关的话，第 40 题面对的是被第 12 题改过的库；
 - **捕获保持开启**：评测对话仍写进副本的 L0。这是必要的——`lastUserText` 从 L0 取当前问句，关掉它检索就没有 query 了。写进的是一份马上丢弃的副本；
-- 副本里的后台维护（过期、降权、去重、备份）照跑，**只落在副本**；源库不被触碰。
+- 副本里的后台维护（过期、降权、去重、备份）照跑，**只落在副本**；源库不被触碰。但**自动索引重建在评测里全部关掉**：首次挂载、后台维护拍、`memory_index view` 都不 rebuild——索引是评分起点的一部分，跑分自己的读取不该把它改掉（`view` 因此仍是纯读：无驻留就报空，不顺手重建）。
 
 `eval` 的 `path` 必须已存在，是刻意的：空库跑出来的分是 0，而且不会报任何错。这是最难查的一类失败，比直接启动失败糟得多。
 
