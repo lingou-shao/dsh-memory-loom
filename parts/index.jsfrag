@@ -440,8 +440,13 @@ function apply(ctx, config) {
 			* 是因为「装好」这个时刻经常不是「用上」这个时刻：用户可能装完就关了 DSH，
 			* 三天后才第一次打开；也可能装完继续用，而那之后另一个插件又写了新记忆。
 			* 6 小时一次足够 —— 这不是一个会自我变化的事实。
+			*
+			* 只读评测不自动扫盘：扫一次就把别的插件留在磁盘上的文件写进 meta，提示词
+			* 随之多出「可导入的记忆」那一段——评测的 prompt 不该因为一次自动扫描而变，
+			* 也不该为此去读宿主磁盘。手动 `memory_import` 的语义不变（评测里它照旧被
+			* 写入闸门拒绝）。ingest 与常态照常。
 			*/
-			refreshIntake(config, engine.store);
+			if (!evalReadOnly) refreshIntake(config, engine.store);
 			/*
 			* Rolling snapshot. The store is a single plaintext file with no replica,
 			* and "make a backup yourself" is advice nobody follows — losing it means
@@ -546,15 +551,20 @@ function apply(ctx, config) {
 	* 装好就先检查一遍。这是用户第一次打开对话之前唯一的一次机会 —— 错过了，那份
 	* 记忆就要等到六小时后的维护才被看见，而用户可能那天就再没打开过。
 	* 失败只记一行日志：扫不到别人的文件，不影响本插件自己的工作。
+	*
+	* 只读评测跳过这一次强制扫描，理由和 tick 里那条一样：评测的 prompt 不该因为
+	* 自动扫盘而变化。引擎初始化、工具注册和后面的注册都不受影响。
 	*/
-	try {
-		const pending = refreshIntake(config, engine.store, {
-			force: true,
-			now: engine.now()
-		});
-		if (pending.length > 0) logger.info(`memory-loom: found ${pending.length} memory file(s) from another plugin (${pending.map((entry) => basename(entry.path)).join(", ")}) — offered, not imported`);
-	} catch (error) {
-		logger.warn(`memory-loom: scanning for other plugins' memory files failed: ${String(error?.message ?? error)}`);
+	if (!evalReadOnly) {
+		try {
+			const pending = refreshIntake(config, engine.store, {
+				force: true,
+				now: engine.now()
+			});
+			if (pending.length > 0) logger.info(`memory-loom: found ${pending.length} memory file(s) from another plugin (${pending.map((entry) => basename(entry.path)).join(", ")}) — offered, not imported`);
+		} catch (error) {
+			logger.warn(`memory-loom: scanning for other plugins' memory files failed: ${String(error?.message ?? error)}`);
+		}
 	}
 	/*
 	* ARC-02 的注册放在工具之后、日志之前：它要在下一拍才知道槽位里有没有别人，

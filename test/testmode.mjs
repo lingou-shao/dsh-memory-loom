@@ -1204,17 +1204,6 @@ console.log('\nsection 22 自动维护：eval 跳过，常态与 ingest 照常')
 	check('评测渲染出了记忆块（前提：recall 真的跑过）', evalBlock.includes('杭州'), evalBlock.slice(0, 60));
 
 	const evalBefore = snapshot(evalPath);
-	/*
-	* 这一拍必须留下「它确实执行过」的证据，否则「什么都没变」也可能只是因为
-	* 整段 tick 被跳过了。评测里剩下的 tick 步骤都已经各自隔离（备份、日记、
-	* 索引重建、整合），只有 intake 刷新还会写 meta——所以把副本里的
-	* `intake.scanAt` 拨回 7 天前，让这一拍的刷新真的落一次盘。Batch 3D 隔离它
-	* 之后，这条断言会改成「intake 也不变」。
-	*/
-	const rewind = new DatabaseSync(evalPath);
-	rewind.exec('PRAGMA busy_timeout = 5000');
-	rewind.prepare("UPDATE meta SET value = ? WHERE key = 'intake.scanAt'").run(String(now - 7 * DAY));
-	rewind.close();
 	const evalMetaBefore = metaMap(evalPath);
 	const evalAccessedBefore = one(evalPath, 'SELECT count(*) AS n FROM facts WHERE access_count > 0').n;
 	await evalTick.timers[0].callback();
@@ -1228,12 +1217,13 @@ console.log('\nsection 22 自动维护：eval 跳过，常态与 ingest 照常')
 	check('评测维护拍没有标记冲突', one(evalPath, "SELECT count(*) AS n FROM memory_edges WHERE edge_type = 'CONTRADICTS'").n === 0);
 	check('评测维护拍没有落盘访问计数', evalAccessedAfter === evalAccessedBefore, `${evalAccessedBefore} → ${evalAccessedAfter}`);
 	/*
-	* 这一拍确实跑了：tick 里剩下的 intake 刷新仍会写 meta（Batch 3D 才隔离它）。
-	* 除这两条 intake 键以外，meta 必须一字不变。
+	* Batch 3D 之后，评测里这一拍不再有任何可观察的副作用：维护、intake 刷新、备份、
+	* 日记镜像、索引重建、整合都各自隔离了。所以这里没有「这一拍确实执行过」的
+	* 行为证据——它由下面常态与 ingest 的对照（同一个 tick 回调照常做完所有步骤）和
+	* 「只有两个调用点被加了闸门」这一点来保证。meta 现在必须整张不变，intake 也算。
 	*/
-	const evalMetaRest = (meta) => Object.fromEntries(Object.entries(meta).filter(([key]) => !key.startsWith('intake.')));
-	check('评测这一拍确实执行了（intake 刷新仍是 Batch 3D 的范围）', evalMetaAfter['intake.scanAt'] !== evalMetaBefore['intake.scanAt'], `${evalMetaBefore['intake.scanAt']} → ${evalMetaAfter['intake.scanAt']}`);
-	check('除 intake 外评测维护拍不改 meta', JSON.stringify(evalMetaRest(evalMetaAfter)) === JSON.stringify(evalMetaRest(evalMetaBefore)));
+	check('评测维护拍不改 meta（含 intake.*）', JSON.stringify(evalMetaAfter) === JSON.stringify(evalMetaBefore));
+	check('评测这一拍没有报维护失败', !evalTick.loom.logs().some((line) => line.message.includes('maintenance failed')));
 
 	evalTick.loom.dispose();
 	check('dispose 后工作副本已删除', !existsSync(evalPath));
@@ -1268,6 +1258,128 @@ console.log('\nsection 22 自动维护：eval 跳过，常态与 ingest 照常')
 	check('ingest 维护照常：30 天前的 trace 被裁掉', one(ingestPath, 'SELECT count(*) AS n FROM traces WHERE operation = ?', 'seed').n === 0);
 	check('ingest 维护照常：访问计数落盘', one(ingestPath, 'SELECT count(*) AS n FROM facts WHERE access_count > 0').n > 0);
 	ingestTick.loom.dispose();
+}
+
+/* ── §23 Batch 3D：eval 不自动扫盘，常态与 ingest 照常 ─────────── */
+console.log('\nsection 23 自动 Intake 扫描：eval 跳过，常态与 ingest 照常');
+{
+	const DAY = 86400000;
+	const now = Date.now();
+	/*
+	* 「扫描有没有被调用」用盘上一份**扫得到**的文件来观察：扫描只要跑过，就一定
+	* 会把它写进 `intake.scan`。对照组（常态 / ingest）用同一份配置证明这份文件
+	* 确实扫得到，所以评测里它没出现，只能是扫描函数根本没被调用——比「meta 没变」
+	* 强，因为 meta 没变也可能是「扫了但什么都没找到」。
+	*/
+	const home = join(base, 'intake-home');
+	mkdirSync(join(home, 'storages'), { recursive: true });
+	const plantedA = join(home, 'storages', 'memory.json');
+	const plantedB = join(home, 'storages', 'memory_project.json');
+	const plantedC = join(home, 'storages', 'memory_notes.json');
+	const plantedD = join(home, 'storages', 'memory_people.json');
+	const writeStore = (path, text) => writeFileSync(path, JSON.stringify([{ text, created_at: now - DAY }]));
+
+	const intakeBase = join(base, 'intake', 'source.db');
+	snapshotTo(sourcePath, intakeBase);
+	const clean = new DatabaseSync(intakeBase);
+	clean.exec('PRAGMA busy_timeout = 5000');
+	/* 源库里不留任何 intake meta：评测副本因此从「一条都没有」开始。 */
+	clean.prepare("DELETE FROM meta WHERE key LIKE 'intake.%'").run();
+	clean.close();
+
+	const metaOf = (path) => {
+		const db = new DatabaseSync(path, { readOnly: true });
+		try {
+			return Object.fromEntries(db.prepare('SELECT key, value FROM meta').all().map((row) => [row.key, row.value]));
+		} finally {
+			db.close();
+		}
+	};
+	const scannedPaths = (path) => {
+		const raw = metaOf(path)['intake.scan'];
+		if (typeof raw !== 'string') return [];
+		try {
+			const parsed = JSON.parse(raw);
+			return Array.isArray(parsed) ? parsed.map((entry) => entry?.path).filter((item) => typeof item === 'string') : [];
+		} catch {
+			return [];
+		}
+	};
+	const rewindScan = (path) => {
+		const db = new DatabaseSync(path);
+		db.exec('PRAGMA busy_timeout = 5000');
+		db.prepare("UPDATE meta SET value = ? WHERE key = 'intake.scanAt'").run(String(now - 7 * DAY));
+		db.close();
+	};
+
+	const previousHome = process.env.DSH_HOME;
+	process.env.DSH_HOME = home;
+	try {
+		writeStore(plantedA, '别人的记忆：评测不该自动扫到这一条');
+
+		/* ① eval：启动那次 force 扫描不能跑。 */
+		const evalTick = createLoomWithTimers({ dbPath: join(base, 'intake', 'product.db'), settleRounds: 0, config: { testMode: { enabled: true, mode: 'eval', path: intakeBase } } });
+		const evalPath = evalTick.loom.settings.path;
+		const evalStart = metaOf(evalPath);
+		check('评测启动没有写 intake.scanAt', evalStart['intake.scanAt'] === undefined, String(evalStart['intake.scanAt']));
+		check('评测启动没有写 intake.scan', evalStart['intake.scan'] === undefined);
+		check('评测启动没有扫到盘上那份文件', !scannedPaths(evalPath).includes(plantedA));
+		check('评测启动后引擎与工具照常（工具都在）', evalTick.loom.toolNames().length > 0, `${evalTick.loom.toolNames().length} 个`);
+
+		/* ② eval：tick 里的定期刷新不能跑。这一拍之前再放一份新的。 */
+		writeStore(plantedB, '别人的记忆：第二份，评测的维护拍也不该扫到');
+		const evalBlockBefore = String(evalTick.loom.memoryBlock('s1'));
+		await evalTick.timers[0].callback();
+		const evalTickMeta = metaOf(evalPath);
+		check('评测维护拍没有写 intake.scanAt', evalTickMeta['intake.scanAt'] === undefined, String(evalTickMeta['intake.scanAt']));
+		check('评测维护拍没有写 intake.scan', evalTickMeta['intake.scan'] === undefined);
+		check('评测维护拍没有扫到第二份文件', !scannedPaths(evalPath).includes(plantedB));
+		const evalBlockAfter = String(evalTick.loom.memoryBlock('s1'));
+		check('评测 prompt 里没有「可导入的记忆」', !evalBlockAfter.includes('可导入的记忆'));
+		check('评测 prompt 与这一拍之前逐字相同', evalBlockAfter === evalBlockBefore);
+		evalTick.loom.dispose();
+
+		/* ③ 常态对照：启动必须强制扫一次；未到期不重扫；到期必须再扫一次。 */
+		const plainPath = join(base, 'intake', 'plain.db');
+		snapshotTo(intakeBase, plainPath);
+		const plainTick = createLoomWithTimers({ dbPath: plainPath, settleRounds: 0, config: { testMode: { enabled: false } } });
+		const plainStart = metaOf(plainPath);
+		check('常态启动写了 intake.scanAt', plainStart['intake.scanAt'] !== undefined);
+		check('常态启动扫到了盘上那份文件', scannedPaths(plainPath).includes(plantedA), scannedPaths(plainPath).join(' '));
+		check('常态 prompt 里出现了「可导入的记忆」', String(plainTick.loom.memoryBlock('s1')).includes('可导入的记忆'));
+
+		const plainScanAt = plainStart['intake.scanAt'];
+		/* 启动之后再放一份新的：未到期的那一拍不该看见它，到期的那一拍必须看见。 */
+		writeStore(plantedC, '别人的记忆：第三份，常态未到期时不该被扫到');
+		await plainTick.timers[0].callback();
+		check('常态未到期的维护拍不重扫（6 小时节流不变）', metaOf(plainPath)['intake.scanAt'] === plainScanAt);
+		check('常态未到期的维护拍没有扫到新放的文件', !scannedPaths(plainPath).includes(plantedC));
+
+		rewindScan(plainPath);
+		await plainTick.timers[0].callback();
+		const plainTickMeta = metaOf(plainPath);
+		check('常态到期的维护拍重扫了', plainTickMeta['intake.scanAt'] !== String(now - 7 * DAY), String(plainTickMeta['intake.scanAt']));
+		check('常态到期的维护拍扫到了新放的文件', scannedPaths(plainPath).includes(plantedC), scannedPaths(plainPath).join(' '));
+		/* 手动导入的语义不变：不带参数仍然是列清单，不写库。 */
+		const listed = String(await plainTick.loom.call('memory_import', {}, 's1'));
+		check('常态手动 memory_import 仍能列出这些文件', listed.includes('memory.json') && listed.includes('memory_notes.json'), listed.slice(0, 60));
+		plainTick.loom.dispose();
+
+		/* ④ ingest 对照：启动与到期的 tick 都要扫。 */
+		const ingestPath = join(base, 'intake', 'ingest.db');
+		snapshotTo(intakeBase, ingestPath);
+		const ingestTick = createLoomWithTimers({ dbPath: join(base, 'intake', 'ingest-product.db'), settleRounds: 0, config: { testMode: { enabled: true, mode: 'ingest', path: ingestPath } } });
+		check('ingest 启动写了 intake.scanAt', metaOf(ingestPath)['intake.scanAt'] !== undefined);
+		check('ingest 启动扫到了盘上那份文件', scannedPaths(ingestPath).includes(plantedA));
+		writeStore(plantedD, '别人的记忆：第四份，ingest 到期的维护拍必须扫到');
+		rewindScan(ingestPath);
+		await ingestTick.timers[0].callback();
+		check('ingest 到期的维护拍扫到了新放的文件', scannedPaths(ingestPath).includes(plantedD), scannedPaths(ingestPath).join(' '));
+		ingestTick.loom.dispose();
+	} finally {
+		if (previousHome === undefined) delete process.env.DSH_HOME;
+		else process.env.DSH_HOME = previousHome;
+	}
 }
 
 console.log(`\n${pass} PASS / ${fail} FAIL`);
