@@ -118,14 +118,18 @@ function apply(ctx, config) {
 			closed = true;
 			/*
 			* 先关引擎（连接），再删工作副本：Windows 上还开着的 SQLite 文件删不掉。
-			* 清理只删本实例自己的目录与边车，重复 dispose 安全。
+			* 关引擎抛错也必须继续删；两步的错误都记 warn，最早的那个抛出去——不静默
+			* 吞掉，也不让后发生的清理错误盖掉先发生的关闭错误。
 			*/
-			engine.close();
-			cleanupWorkspace?.();
+			const failure = runTeardown(() => engine?.close(), cleanupWorkspace, logger);
+			if (failure !== null) throw failure;
 		}, "memory-loom:store");
 	} catch (error) {
-		engine?.close();
-		cleanupWorkspace?.();
+		/*
+		* 启动失败：收尾照做，但收尾自己的错误只记日志——抛出去的必须是最初那个
+		* 启动异常，否则排查的人会去查一个不存在的根因。
+		*/
+		runTeardown(() => engine?.close(), cleanupWorkspace, logger);
 		throw error;
 	}
 	ctx.systemPrompt.section({

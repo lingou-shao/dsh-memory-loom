@@ -1,1 +1,1 @@
-export { Config, apply, inject, name, HookIndex, indexDefaults, estimateTokens, parseRef, parseDue, sliceByTokens };
+export { Config, apply, inject, name, HookIndex, indexDefaults, estimateTokens, parseRef, parseDue, sliceByTokens, runTeardown };

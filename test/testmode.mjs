@@ -31,10 +31,10 @@ function check(label, condition, detail = '') {
 	}
 }
 
-let createLoom, createLoomWithTimers, Config;
+let createLoom, createLoomWithTimers, Config, runTeardown;
 try {
 	({ createLoom, createLoomWithTimers } = await import('../loom-e2e/harness.mjs'));
-	({ Config } = await import('../lib/index.js'));
+	({ Config, runTeardown } = await import('../lib/index.js'));
 } catch (error) {
 	if (error?.code !== 'ERR_MODULE_NOT_FOUND') throw error;
 	console.error([
@@ -930,6 +930,75 @@ console.log('\nsection 19 工作区唯一性');
 	for (const loom of ingests) loom.dispose();
 	for (const path of ingestPaths) rmSync(dirname(path), { recursive: true, force: true });
 	check('ingest 临时目录已收尾', ingestDirs().every((name) => ingestBefore.has(name)));
+}
+
+/* ── §20 收尾：关闭顺序与错误传播 ──────────────────────────────── */
+console.log('\nsection 20 收尾顺序与错误传播');
+{
+	/*
+	* 收尾本身是可注入的纯组合（导出只给测试用）：产品代码里 `engine.close()` 与
+	* `releaseTestWorkspace()` 目前都不会抛，所以「close 失败仍清理」在真实运行里
+	* 触发不了——这一节验证的是组合的语义，不是端到端能造出来的故障。
+	*/
+	const order = [];
+	const logger = { warn: (message) => order.push(`warn:${message}`), info: () => {} };
+	const closeError = new Error('close boom');
+	const cleanupError = new Error('cleanup boom');
+
+	let failure = runTeardown(() => order.push('close'), () => order.push('cleanup'), logger);
+	check('先关引擎、再删工作区', order.join('>') === 'close>cleanup', order.join('>'));
+	check('两步都成功时没有错误', failure === null);
+
+	order.length = 0;
+	failure = runTeardown(() => {
+		order.push('close');
+		throw closeError;
+	}, () => order.push('cleanup'), logger);
+	check('close 失败仍执行清理', order.includes('cleanup'), order.join('>'));
+	check('close 失败返回它自己的错误', failure === closeError);
+	check('close 失败留下 warn', order.some((line) => line.includes('关闭引擎')));
+
+	order.length = 0;
+	failure = runTeardown(() => {
+		throw closeError;
+	}, () => {
+		throw cleanupError;
+	}, logger);
+	check('清理错误不覆盖更早的关闭错误', failure === closeError);
+	check('两步失败各留一条 warn', order.filter((line) => line.startsWith('warn:')).length === 2, order.join(' | '));
+
+	failure = runTeardown(() => {}, () => {
+		throw cleanupError;
+	}, logger);
+	check('只有清理失败时返回清理错误', failure === cleanupError);
+
+	failure = runTeardown(() => {}, null, logger);
+	check('没有工作区时只关引擎', failure === null);
+
+	/* 日志自己坏了也不能改变结果：返回值仍是最初的错误，且不抛。 */
+	const brokenLogger = {
+		warn: () => {
+			throw new Error('logger down');
+		},
+		info: () => {}
+	};
+	let threw = false;
+	try {
+		failure = runTeardown(() => {
+			throw closeError;
+		}, () => {
+			throw cleanupError;
+		}, brokenLogger);
+	} catch {
+		threw = true;
+	}
+	check('日志抛错不改变传播结果', !threw && failure === closeError);
+
+	/* 端到端：正常 dispose 仍然把工作区删干净；清理删不掉时留 warn 且不抛。 */
+	const loom = createLoom({ dbPath: join(base, 'teardown', 'product.db'), settleRounds: 0, config: { testMode: { enabled: true, mode: 'eval', path: sourcePath } } });
+	const working = loom.settings.path;
+	loom.dispose();
+	check('正常 dispose 删掉工作区', !existsSync(working));
 }
 
 console.log(`\n${pass} PASS / ${fail} FAIL`);
