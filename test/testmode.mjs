@@ -1382,6 +1382,114 @@ console.log('\nsection 23 自动 Intake 扫描：eval 跳过，常态与 ingest 
 	}
 }
 
+/* ── §24 Batch 4A：eval 的召回不写 nudged_at，常态与 ingest 照常 ─── */
+console.log('\nsection 24 召回只读：eval 不写 nudged_at，常态与 ingest 照常');
+{
+	const DAY = 86400000;
+	const now = Date.now();
+	const nudgeBase = join(base, 'nudge', 'source.db');
+	snapshotTo(sourcePath, nudgeBase);
+
+	const dump = (path, table, order) => {
+		const db = new DatabaseSync(path, { readOnly: true });
+		try {
+			return JSON.stringify(db.prepare(`SELECT * FROM ${table} ORDER BY ${order}`).all());
+		} finally {
+			db.close();
+		}
+	};
+	const one = (path, sql, ...params) => {
+		const db = new DatabaseSync(path, { readOnly: true });
+		try {
+			return db.prepare(sql).get(...params);
+		} finally {
+			db.close();
+		}
+	};
+
+	const PLAN_TEXT = '评测种子：说过要去体检';
+	const USER_TEXT = '我最近有什么要做的事吗';
+	/** 追问那半句只出现在 `planAsk` 里，`planDoneEarly` 没有它，可以当判据。 */
+	const ASK = '后来成了吗';
+	const planLineOf = (block) => String(block).split('\n').find((line) => line.includes(PLAN_TEXT)) ?? '';
+	/*
+	* `dueToday: false` 是**测试本地**的覆写（产品默认 true，§1 钉着）：本节只测
+	* `nudged_at` 这一条读路径写，`quotesOnDay` 的回填属于 Batch 4B，留着会让两次
+	* 渲染的「今天该做的事」区互相干扰。计划区与它无关，照常渲染。
+	*/
+	const CONFIG = { retrieval: { dueToday: false } };
+
+	/*
+	* 种子必须真的会被追问，否则「评测没写」只是因为没什么可写：一条已过期限、
+	* 没收尾、主体明确是用户、从未被问过、也没有待确认改期的计划。
+	*/
+	const seed = new DatabaseSync(nudgeBase);
+	seed.exec('PRAGMA busy_timeout = 5000');
+	const masterId = seed.prepare("SELECT id FROM identities ORDER BY role = 'master' DESC, created_at LIMIT 1").get()?.id;
+	seed.prepare(`
+		INSERT INTO facts (identity_id, text, tokens, kind, source, base, stability, stability_max, last_access_at, created_at, updated_at, ttl, expires_at, status, pinned, evidence)
+		VALUES (?, ?, '', 'plan', 'seed', 0.9, 1, 4, ?, ?, ?, 'absolute', ?, 'active', 0, ?)
+	`).run(masterId, PLAN_TEXT, now, now - 20 * DAY, now - 20 * DAY, now - DAY, JSON.stringify({ promisor: 'user', promisorBasis: 'seed', promisorVersion: 1 }));
+	seed.close();
+
+	/* 前提自检：种子的每一条都真的落在追问的触发条件里。 */
+	check('种子：计划落在 overduePlans 的 user 桶里', one(nudgeBase, `SELECT count(*) AS n FROM facts WHERE text = ? AND kind = 'plan' AND status = 'active' AND resolved_at IS NULL
+		AND (expired_at IS NOT NULL OR (expires_at IS NOT NULL AND expires_at <= ?))
+		AND json_type(evidence, '$.promisor') = 'text' AND json_extract(evidence, '$.promisor') = 'user'`, PLAN_TEXT, now).n === 1);
+	check('种子：从未被问过（nudged_at 为空）', one(nudgeBase, 'SELECT nudged_at FROM facts WHERE text = ?', PLAN_TEXT).nudged_at === null);
+	check('种子：没有待确认改期（不会被 pending 关掉追问）', one(nudgeBase, "SELECT count(*) AS n FROM facts WHERE text = ? AND json_type(evidence, '$.pendingDue') IS NOT NULL", PLAN_TEXT).n === 0);
+
+	const sourceBefore = { sha: sha256(nudgeBase), facts: dump(nudgeBase, 'facts', 'id') };
+
+	/* ① eval：渲染照旧，追问照旧，但 nudged_at 一个字节都不许动。 */
+	const evalTick = createLoomWithTimers({ dbPath: join(base, 'nudge', 'product.db'), settleRounds: 0, config: { testMode: { enabled: true, mode: 'eval', path: nudgeBase }, ...CONFIG } });
+	const evalPath = evalTick.loom.settings.path;
+	const evalFactsBefore = dump(evalPath, 'facts', 'id');
+	await evalTick.loom.turn('s1', USER_TEXT, '我看看。', { at: now - 60000 });
+	const evalFirst = String(evalTick.loom.memoryBlock('s1'));
+	check('评测第一次渲染带上了这条计划（前提）', planLineOf(evalFirst).length > 0, planLineOf(evalFirst));
+	check('评测第一次渲染照常追问', planLineOf(evalFirst).includes(ASK));
+	check('评测第一次渲染没有写 nudged_at', one(evalPath, 'SELECT nudged_at FROM facts WHERE text = ?', PLAN_TEXT).nudged_at === null);
+	/* 同一句问第二遍：缓存被 recordMessage 清掉，所以这真的是第二次召回。 */
+	await evalTick.loom.turn('s1', USER_TEXT, '我看看。', { at: now - 30000 });
+	const evalSecond = String(evalTick.loom.memoryBlock('s1'));
+	check('评测第二次渲染仍然追问', planLineOf(evalSecond).includes(ASK));
+	check('评测两次渲染逐字相同', evalSecond === evalFirst);
+	check('评测两次渲染没有改 facts 的任何一列', dump(evalPath, 'facts', 'id') === evalFactsBefore);
+	evalTick.loom.dispose();
+	check('dispose 后工作副本已删除', !existsSync(evalPath));
+	check('dispose 后源库字节不变', sha256(nudgeBase) === sourceBefore.sha);
+	check('dispose 后源库 facts 未变', dump(nudgeBase, 'facts', 'id') === sourceBefore.facts);
+
+	/* ② 常态对照：同一份种子，落盘必须真的发生，而且要能改变下一轮的渲染。 */
+	const plainPath = join(base, 'nudge', 'plain.db');
+	snapshotTo(nudgeBase, plainPath);
+	const plainTick = createLoomWithTimers({ dbPath: plainPath, settleRounds: 0, config: { testMode: { enabled: false }, ...CONFIG } });
+	await plainTick.loom.turn('s1', USER_TEXT, '我看看。', { at: now - 60000 });
+	const plainFirst = String(plainTick.loom.memoryBlock('s1'));
+	check('常态第一次渲染带上了这条计划（前提）', planLineOf(plainFirst).length > 0, planLineOf(plainFirst));
+	check('常态第一次渲染追问', planLineOf(plainFirst).includes(ASK));
+	check('常态第一次渲染写了 nudged_at', one(plainPath, 'SELECT nudged_at FROM facts WHERE text = ?', PLAN_TEXT).nudged_at !== null);
+	await plainTick.loom.turn('s1', USER_TEXT, '我看看。', { at: now - 30000 });
+	const plainSecond = String(plainTick.loom.memoryBlock('s1'));
+	check('常态第二次渲染不再追问（再问间隔未到）', !planLineOf(plainSecond).includes(ASK), planLineOf(plainSecond));
+	check('常态与评测的第一次渲染计划行逐字相同（筛选/排序/展示没变）', planLineOf(plainFirst) === planLineOf(evalFirst));
+	plainTick.loom.dispose();
+
+	/* ③ ingest 对照：建库相照常落盘。 */
+	const ingestPath = join(base, 'nudge', 'ingest.db');
+	snapshotTo(nudgeBase, ingestPath);
+	const ingestTick = createLoomWithTimers({ dbPath: join(base, 'nudge', 'ingest-product.db'), settleRounds: 0, config: { testMode: { enabled: true, mode: 'ingest', path: ingestPath }, ...CONFIG } });
+	await ingestTick.loom.turn('s1', USER_TEXT, '我看看。', { at: now - 60000 });
+	const ingestFirst = String(ingestTick.loom.memoryBlock('s1'));
+	check('ingest 第一次渲染追问', planLineOf(ingestFirst).includes(ASK), planLineOf(ingestFirst));
+	check('ingest 第一次渲染写了 nudged_at', one(ingestPath, 'SELECT nudged_at FROM facts WHERE text = ?', PLAN_TEXT).nudged_at !== null);
+	await ingestTick.loom.turn('s1', USER_TEXT, '我看看。', { at: now - 30000 });
+	const ingestSecond = String(ingestTick.loom.memoryBlock('s1'));
+	check('ingest 第二次渲染不再追问', !planLineOf(ingestSecond).includes(ASK), planLineOf(ingestSecond));
+	ingestTick.loom.dispose();
+}
+
 console.log(`\n${pass} PASS / ${fail} FAIL`);
 rmSync(base, { recursive: true, force: true });
 process.exit(fail === 0 ? 0 : 1);

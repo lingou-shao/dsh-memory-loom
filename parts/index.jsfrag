@@ -89,7 +89,13 @@ function apply(ctx, config) {
 			llm: bridge.complete,
 			ownerName: config.ownerName,
 			timezone,
-			diaryRoot
+			diaryRoot,
+			/*
+			* 召回只读：记忆块渲染时会顺手把「这一轮问过了」写进 `facts.nudged_at`，
+			* 那是长期记忆上的一列，写下去会改掉后面每一轮的起点。ingest 与常态
+			* 不传这个字段，照旧落盘。
+			*/
+			recallReadOnly: evalReadOnly
 		});
 		/** The hook index shares the engine's connection; `engine.close()` closes both. */
 		indexStore = new HookIndex(engine.store.db, {

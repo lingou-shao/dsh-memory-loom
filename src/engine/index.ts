@@ -30,6 +30,8 @@ interface EngineOptions {
 	ownerName?: string;
 	timezone?: string | null;
 	diaryRoot?: string | null;
+	/** 召回只读：读路径不落盘任何长期记忆状态（目前只有 `facts.nudged_at`）。 */
+	recallReadOnly?: boolean;
 }
 /** searchFor 的一行结果。`kind` 决定哪些字段在场：fact 带 quote/quoteVerified/
  *  planEnd，event 带 l0/valence/arousal，quote 带 ref，旁路行带 rare。 */
@@ -61,6 +63,7 @@ var MemoryEngine = class MemoryEngine {
 	#diaryStamps: Map<string, string> = /* @__PURE__ */ new Map();
 	#diaryError: string | null = null;
 	#access: Map<number, number> = /* @__PURE__ */ new Map();
+	#recallReadOnly = false;
 	#recallCache = /* @__PURE__ */ new Map();
 
 	#inFlight: Set<string> = /* @__PURE__ */ new Set();
@@ -72,6 +75,7 @@ var MemoryEngine = class MemoryEngine {
 		this.#llm = options.llm;
 		this.#diaryRoot = options.diaryRoot ?? null;
 		this.#timezone = options.timezone ?? null;
+		this.#recallReadOnly = options.recallReadOnly === true;
 		this.store = new MemoryStore(openDatabase(options.path));
 		/*
 		* 构造失败必须把刚打开的连接关掉：调用方拿不到这个实例，也就没人能替它
@@ -282,6 +286,7 @@ var MemoryEngine = class MemoryEngine {
 			identityId: identity.id,
 			sessionId,
 			timeZone: this.timezoneOf(sessionId),
+			readOnly: this.#recallReadOnly,
 			onAccess: (ids) => this.noteAccess(ids)
 		});
 		const text = renderMemoryBlock(result, this.config, this.timezoneOf(sessionId), this.now());

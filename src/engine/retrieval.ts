@@ -504,10 +504,12 @@ function planOutcomesOf(store: InstanceType<typeof MemoryStore>, identityId: str
 /**
 * Execute one recall.
 * @param input - query, identity, clock, store and the session's time zone.
+*   `readOnly` 只关掉读路径上的那一次落盘（`facts.nudged_at`）；筛选、排序与渲染
+*   一律照旧，所以只读与常态渲染出来的块逐字相同。
 * @returns the fused result, including the cold-start flag.
 */
 function recall(input) {
-	const { store, config, now, query, identityId, sessionId, timeZone } = input;
+	const { store, config, now, query, identityId, sessionId, timeZone, readOnly } = input;
 	let degraded = false;
 	const match = compileMatch(query);
 	/*
@@ -708,7 +710,13 @@ function recall(input) {
 				* The cost stays the same: an abandoned turn still consumes its
 				* turn's ask and the next one waits out the interval.
 				*/
-				if (item.nudge) store.markPlanNudged(fact.id, now);
+				/*
+				* 只读评测不落这一笔：`nudged_at` 是长期记忆上的一列，写下去之后
+				* `overduePlans` 的排序（`COALESCE(nudged_at, 0) ASC`）和 `planItem`
+				* 的 `nudge` 都会变，后面每一轮的起点就不一样了。筛选、排序、渲染
+				* 全部照旧——只是不记「这一轮问过了」。
+				*/
+				if (item.nudge && !readOnly) store.markPlanNudged(fact.id, now);
 				plans.push(item);
 			}
 			const openZone = store.openPlans(identityId, Math.max(0, maxPlans - plans.length), now);
