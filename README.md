@@ -856,7 +856,7 @@ npm test        # 单元自测
 | `capture`                                                 | `true`                                         | 是否把每轮对话写入 L0                  |
 | `toolPrefix`                                              | `memory_`                                      | 17 个工具的名字前缀。装有别的记忆插件、又不想卸载时设成 `loom_`，提示词与工具描述里的名字会一起换（见 §6.1）。默认值不改成别的，因为共存有实际代价 |
 | `testMode.enabled`                                        | `false`                                        | 跑分与 CI 用的测试模式。**默认关闭，关着时读写、整合、工具全部照旧**——只读属于评测那一次运行，不是产品行为（见 §7.1） |
-| `testMode.mode`                                           | `auto`                                         | `ingest` 建库（只写隔离库，允许写入与整合）/ `eval` 评测（必须是已有库，按字节复制后工作，源库整场不打开，写入类工具拒绝，整合关闭）/ `auto` 跟着 `readOnly` |
+| `testMode.mode`                                           | `auto`                                         | `ingest` 建库（只写隔离库，允许写入与整合）/ `eval` 评测（必须是已有库，用 SQLite 一致性快照复制一份再工作，源库只在取快照时只读打开一次，写入类工具拒绝，整合关闭）/ `auto` 跟着 `readOnly` |
 | `testMode.readOnly`                                       | `true`                                         | `0.2.79-bench.1` 的旧写法；`false` 等价 `ingest`，其余等价 `eval`。与 `mode` 同时给时 `mode` 优先 |
 | `testMode.path`                                           | 空                                              | `eval`：要打分的已有库（必填，且必须存在）；`ingest`：一次性库的位置（空则用临时目录） |
 | `l0.maxCharsPerMessage`                                   | `0`                                            | 单条消息存储上限。`0` = 全文落库，一个字不丢（v0.2.1 已修改：0.2.0 及以前硬编码 8000 字静默截断） |
@@ -950,14 +950,14 @@ npm test        # 单元自测
 | 相 | 干什么 | 库怎么处理 | 写入类工具 | 整合 |
 |---|---|---|---|---|
 | `ingest` | 回放语料、把库建出来 | 只写隔离路径（`path`，空则临时目录） | 可用 | 开 |
-| `eval` | 拿已有的库打分 | 按字节复制一份再工作，源库整场不打开 | 拒绝 | **关** |
+| `eval` | 拿已有的库打分 | 用 SQLite 一致性快照复制一份再工作；源库只在取快照时只读打开一次，业务内容不变 | 拒绝 | **关** |
 
 ```yaml
 # 第一相：建库
 testMode:
   enabled: true
   mode: ingest
-  path: /path/to/bench/store.db   # 与产品的 path 相同会拒绝启动
+  path: /path/to/bench/store.db   # 与产品的 path 是同一个文件会拒绝启动（相对路径、符号链接、硬链接、Windows 大小写都算）
 
 # 第二相：评测（通常另起一次安装 / 另一个进程）
 testMode:
@@ -968,13 +968,16 @@ testMode:
 
 `eval` 具体做了什么：
 
-- **字节复制**源库（连 `-wal` / `-shm` 一起），之后不再打开源库；跑完它的 sha256 不变（`test/testmode.mjs` 按字节断言）；
-- 写入类工具（`memory_write` / `forget` / `settle` / `resolve` / `import` / `persona` / `identity` / `profile` / `demo` / `handoff`）一律返回拒绝文案，不写任何东西；读取类（`search` / `expand` / `episodes` / `index` / `doctor` / `pack` / `attribution`）照常；
+- **一致性快照**：用 SQLite 自己的 `serialize()` 取一份完整镜像（含未 checkpoint 的 WAL 页）写进工作副本，只读打开源库一次，之后不再碰它；不退回 main / `-wal` / `-shm` 三次文件复制（那不是原子快照）。代价是 SQLite 读 WAL 时可能在源库目录里建 / 更新 `-shm` 与空 `-wal`，主文件业务内容不变，`test/testmode.mjs` 按字节断言；
+- 副本有独立的临时目录，`dispose` 在引擎关闭之后删除副本、它的 `-wal` / `-shm` / `-journal` 和这个目录本身；重复 `dispose` 安全，初始化中途失败也会收掉；删不掉时目录原样保留并打 warn（含路径），不假装成功；
+- 写入类工具（`memory_write` / `forget` / `settle` / `resolve` / `import` / `persona` / `identity` / `profile` / `demo` / `handoff`）一律返回拒绝文案，不写任何东西；`memory_index` 只放行 `search` 与 `view`（`view` 只读当前驻留、不触发自动 rebuild），`promote` / `rebuild` / `gc` 拒绝——闸门在执行入口按 action 判定，缺失 / 未知 / 大小写不对也拒绝，不落进写分支；其余读取类（`search` / `expand` / `episodes` / `doctor` / `pack` / `attribution`）照常；
 - **整合关闭**：已有的事实和事件在整场评测里不新增。不关的话，第 40 题面对的是被第 12 题改过的库；
 - **捕获保持开启**：评测对话仍写进副本的 L0。这是必要的——`lastUserText` 从 L0 取当前问句，关掉它检索就没有 query 了。写进的是一份马上丢弃的副本；
 - 副本里的后台维护（过期、降权、去重、备份）照跑，**只落在副本**；源库不被触碰。
 
 `eval` 的 `path` 必须已存在，是刻意的：空库跑出来的分是 0，而且不会报任何错。这是最难查的一类失败，比直接启动失败糟得多。
+
+两相启动前都会把 `testMode.path` 与产品的 `path` 归一化后比较：相对路径按真实 cwd 解析，已存在的文件取 realpath（符号链接指向同一处），不存在的文件按最近存在祖先的 realpath 拼回剩余段，Windows 上折平大小写，两边文件都在时优先用 dev / ino 认硬链接。判定为同一个文件就拒绝启动；判断不了也拒绝，不拿「大概不是同一个」赌安全。
 
 ---
 

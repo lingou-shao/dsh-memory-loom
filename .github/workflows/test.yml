@@ -44,6 +44,11 @@ jobs:
         # 干净机器上这一句是唯一需要联网的步骤，约 20 秒
         run: npm install --no-audit --no-fund
 
+      - name: 类型检查
+        # 源侧的类型口径（strict:false / noImplicitAny:false，见 tsconfig.check.json）。
+        # 它查的是 src 侧拼出来的程序，产物语法由下面的 `node --check` 守。只写 build/。
+        run: npm run typecheck
+
       - name: 剥离器自测
         # 先验工具本身，再验它产出的东西。30 例里有 5 例是**必须拒绝**的负例：
         # 参数属性、enum、const enum、namespace、内联 type 说明符。这些语法剥掉会
@@ -60,8 +65,7 @@ jobs:
         run: npm run build:check
 
       - name: 语法检查
-        # 产物是两万行单文件，这一句守它的语法。src 侧另有 npm run typecheck
-        # （口径 strict:false / noImplicitAny:false），本轮未接进 CI，属第二档再议。
+        # 产物是两万行单文件，这一句守它的语法。src 侧另有上面那一步 `npm run typecheck`。
         run: node --check lib/index.js
 
       - name: 文档与版本一致
@@ -74,7 +78,7 @@ jobs:
         # 这三套要真的 cordis / SessionStore / ToolRuntime，`npm test` 里的 selftest 只测索引层，
         # 所以单列一步。archive-01 守 `fidelity=exact` 的语义边界（结构往返、什么算有损）；
         # arc02 守 ARC-02 的准入与注册状态（含延后注册的待注册窗口与抢槽位失败）；
-        # testmode 守两相隔离（ingest 只写隔离库、eval 复制后工作且源库逐字节不变）。
+        # testmode 守两相隔离（ingest 只写隔离库、eval 取一致性快照后只在副本上工作、源库业务字节不变）。
         # testmode 必须在这里，不能只留本地跑：它守的是「跑分不会写进真实记忆」，
         # 而这正是所有读数的前提——本地跑过不等于回归门槛。
         # 其余 test/*.mjs 是历史实验脚本，有各自的读数依赖，仍不进 CI。

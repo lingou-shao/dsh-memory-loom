@@ -691,6 +691,12 @@ function buildTools(deps) {
 				}
 			},
 			run: (args, exec) => {
+				/*
+				* 只读评测在真正的执行入口按 action 拦：提示词与工具描述里写「只读」
+				* 不算隔离。白名单之外的 action（缺失、未知、大小写不对）默认拒绝。
+				*/
+				const readOnly = deps.config.testMode?.enabled === true && testModeOf(deps.config) === "eval";
+				if (readOnly && !testIndexActionAllowed(args.action)) return testIndexRefusal(args.action, deps.config.toolPrefix);
 				const { sessionId } = actorOf(deps, exec);
 				const identityId = deps.engine.identityOf(sessionId).id;
 				const index = deps.index;
@@ -725,7 +731,11 @@ function buildTools(deps) {
 					if (rows.length === 0) return `钩子里没有和「${query}」相关的。`;
 					return rows.map((row) => `${row.resident === 1 ? "·" : " "} ${row.ref} ${row.label}`).join("\n");
 				}
-				if (index.db.prepare("SELECT 1 AS hit FROM loom_hooks WHERE identity_id = ? AND resident = 1 LIMIT 1").get(identityId) === void 0) index.rebuild(identityId);
+				/*
+				* 评测里 view 必须保持纯读：没有驻留就自动 rebuild 会写 loom_hooks。
+				* 闸门已经只放行 search / view，这里跳过那条写分支，view 只渲染现状。
+				*/
+				if (!readOnly && index.db.prepare("SELECT 1 AS hit FROM loom_hooks WHERE identity_id = ? AND resident = 1 LIMIT 1").get(identityId) === void 0) index.rebuild(identityId);
 				const text = index.render(identityId);
 				const total = index.db.prepare("SELECT COUNT(*) AS n FROM loom_hooks WHERE identity_id = ?").get(identityId).n;
 				if (text.length === 0) return "索引为空。";

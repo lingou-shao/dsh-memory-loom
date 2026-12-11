@@ -113,6 +113,12 @@ export function mockLlm(reply) {
  */
 export function createLoom({ dbPath, config = {}, llm, presetTools = [], startTurns = {}, settleRounds = 4, services: presetServices, provideFails }) {
   const shared = { sections: new Map(), contexts: new Map(), handlers: new Map(), tools: new Map(), disposers: [] };
+  /**
+   * Plugin log lines, in order. Only some probes care (cleanup diagnostics), so
+   * the logger keeps the old no-op behaviour for everyone else and merely
+   * records here — nothing is printed.
+   */
+  const logs = [];
   /*
    * Service slot. The real cordis context has `provide`/`get`; this fake only
    * grows them when a probe asks for them.
@@ -161,7 +167,10 @@ export function createLoom({ dbPath, config = {}, llm, presetTools = [], startTu
         return shared.tools.get(name);
       },
     },
-    logger: () => ({ warn: () => {}, info: () => {}, debug: () => {}, error: () => {} }),
+    logger: () => {
+      const record = (level) => (message) => logs.push({ level, message: String(message) });
+      return { warn: record('warn'), info: record('info'), debug: record('debug'), error: record('error') };
+    },
     // Without `options.llm` no service is provided on purpose: that exercises
     // the rule-only mode and the "host has no `agents` registry" fallback.
     get(name, strict = true) {
@@ -292,6 +301,10 @@ export function createLoom({ dbPath, config = {}, llm, presetTools = [], startTu
     },
     emit,
     settle,
+    /** Recorded plugin log lines (see `logs` above). */
+    logs() {
+      return logs;
+    },
     dispose() {
       for (const disposer of shared.disposers.splice(0)) {
         try {

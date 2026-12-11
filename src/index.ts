@@ -29,8 +29,12 @@ function apply(ctx: Context, config: ConfigT) {
 	/*
 	* 测试模式必须在任何东西打开库之前切路径——引擎、工具、doctor 读的都是同一个
 	* `config` 对象，晚一步就有东西指着真实库了。默认关闭，关着时这一行不做事。
+	*
+	* eval 会返回一份工作区；它的清理必须排在引擎关闭之后（Windows 上打开着的
+	* 库文件删不掉），所以不在这里注册 dispose，而是并进下面那个 store effect。
 	*/
-	if (config.testMode.enabled) enterTestMode(config, logger);
+	const workspace = config.testMode.enabled ? enterTestMode(config, logger) : null;
+	const cleanupWorkspace = workspace === null ? null : () => releaseTestWorkspace(workspace, logger);
 	/**
 	* Everything the model reads passes through here on its way out: the two
 	* global protocol sections, the three per-session blocks, and every tool
@@ -76,19 +80,33 @@ function apply(ctx: Context, config: ConfigT) {
 	})();
 	/** The readable diary mirror, resolved against `path` instead of any absolute location. */
 	const diaryRoot = config.diary.mirror ? diaryMirrorRoot(config.path, config.diary.mirrorDir) : null;
-	const engine = MemoryEngine.open({
-		path: config.path,
-		config: engineConfig,
-		llm: bridge.complete,
-		ownerName: config.ownerName,
-		timezone,
-		diaryRoot
-	});
+	let engine: ReturnType<typeof MemoryEngine.open>;
+	try {
+		engine = MemoryEngine.open({
+			path: config.path,
+			config: engineConfig,
+			llm: bridge.complete,
+			ownerName: config.ownerName,
+			timezone,
+			diaryRoot
+		});
+	} catch (error) {
+		/* 初始化中途失败也要收掉评测副本，否则临时目录会留到下次清理。 */
+		cleanupWorkspace?.();
+		throw error;
+	}
 	/** The hook index shares the engine's connection; `engine.close()` closes both. */
-	const indexStore = new HookIndex(engine.store.db, {
-		...config.index,
-		locale: config.locale
-	}, () => engine.now());
+	let indexStore: HookIndex;
+	try {
+		indexStore = new HookIndex(engine.store.db, {
+			...config.index,
+			locale: config.locale
+		}, () => engine.now());
+	} catch (error) {
+		engine.close();
+		cleanupWorkspace?.();
+		throw error;
+	}
 	/*
 	* 记下「这次真正跑起来的是哪一版」。升级后没重启时，新代码根本不会执行到这里，
 	* 所以这一行同时也是升级是否真的生效的证据：医生里显示的运行版本永远不会撒谎。
@@ -104,13 +122,24 @@ function apply(ctx: Context, config: ConfigT) {
 		logger.warn(`memory-loom: 记不下运行版本（${String(error?.message ?? error)}），不影响记忆`);
 	}
 	if (diaryRoot !== null) {
-		const written = engine.syncDiary(config.diary.mirrorDays);
-		logger.info(`diary mirror at ${diaryRoot}${written.length > 0 ? ` (${written.length} day file(s) written)` : ""}`);
+		try {
+			const written = engine.syncDiary(config.diary.mirrorDays);
+			logger.info(`diary mirror at ${diaryRoot}${written.length > 0 ? ` (${written.length} day file(s) written)` : ""}`);
+		} catch (error) {
+			engine.close();
+			cleanupWorkspace?.();
+			throw error;
+		}
 	}
 	let closed = false;
 	ctx.effect(() => () => {
 		closed = true;
+		/*
+		* 先关引擎（连接），再删工作副本：Windows 上还开着的 SQLite 文件删不掉。
+		* 清理只删本实例自己的目录与边车，重复 dispose 安全。
+		*/
 		engine.close();
+		cleanupWorkspace?.();
 	}, "memory-loom:store");
 	ctx.systemPrompt.section({
 		name: "memory-loom:protocol",
