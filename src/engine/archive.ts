@@ -35,7 +35,7 @@ const ARCHIVE_UNSERIALIZABLE = "unserializable";
 * @param type - event type.
 * @returns role name, or null.
 */
-function archiveRoleOf(type) {
+function archiveRoleOf(type: string) {
 	if (type === "user/message") return "user";
 	if (type === "assistant/message") return "assistant";
 	if (type === "tool/call" || type === "tool/result") return "tool";
@@ -53,7 +53,7 @@ function archiveRoleOf(type) {
 * @param data - event payload.
 * @returns the call id, or null.
 */
-function archiveCallIdOf(type, data) {
+function archiveCallIdOf(type: string, data: { callId?: unknown; message?: { toolCallId?: unknown } }) {
 	if (type === "tool/call") return typeof data?.callId === "string" ? data.callId : null;
 	if (type === "tool/result") return typeof data?.message?.toolCallId === "string" ? data.message.toolCallId : null;
 	return null;
@@ -63,7 +63,7 @@ function archiveCallIdOf(type, data) {
 * @param content - content blocks.
 * @returns concatenated text.
 */
-function archiveTextOf(content) {
+function archiveTextOf(content: unknown) {
 	if (typeof content === "string") return content;
 	if (!Array.isArray(content)) return "";
 	return content.map((block) => block?.type === "text" ? asString$1(block["text"]) : "").join("");
@@ -90,7 +90,7 @@ function archiveTextOf(content) {
 * @param config - engine config.
 * @returns identity id (possibly empty) and purge deadline.
 */
-function archiveIdentityFor(store, sessionId, at, config) {
+function archiveIdentityFor(store: InstanceType<typeof MemoryStore>, sessionId: string, at: number, config: EngineConfig) {
 	const session = store.getSession(sessionId);
 	const identity = session === void 0 ? store.getIdentity(MASTER_ID) : store.getIdentity(session.identityId);
 	const identityId = session === void 0 ? identity?.id ?? "" : session.identityId;
@@ -103,7 +103,7 @@ function archiveIdentityFor(store, sessionId, at, config) {
 	};
 }
 /** sha256 over the fields that define an event's identity. */
-function archiveDigestOf(type, seq, time, ignorable, body) {
+function archiveDigestOf(type: string, seq: number, time: number, ignorable: number, body: string) {
 	return createHash("sha256").update(`${type}\u0000${seq}\u0000${time}\u0000${ignorable}\u0000${body}`).digest("hex");
 }
 /** One-line reason for a serialization failure, safe to log and to store. */
@@ -216,7 +216,7 @@ function archiveSameStructure(left, right, depth = 0) {
 * @param value - payload.
 * @returns body text, fidelity, and the reason when it is not `exact`.
 */
-function archiveSerialize(value) {
+function archiveSerialize(value: unknown) {
 	const loss = archiveJsonLossOf(value);
 	if (loss.length > 0) {
 		const reason = `JSON 无法无损表示：${loss}`;
@@ -278,7 +278,7 @@ function archiveSerialize(value) {
 * @param maxChars - truncation cap, 0 = none.
 * @returns body text and its fidelity.
 */
-function archiveBodyOf(data, maxChars): { body: string; fidelity: string; reason?: string } {
+function archiveBodyOf(data: unknown, maxChars: number): { body: string; fidelity: string; reason?: string } {
 	const serialized = archiveSerialize(data);
 	if (serialized.fidelity !== ARCHIVE_EXACT) return serialized;
 	if (maxChars > 0 && serialized.body.length > maxChars) return {
@@ -299,7 +299,10 @@ function archiveBodyOf(data, maxChars): { body: string; fidelity: string; reason
 * @param time - the event's time.
 * @param data - `tool/call` payload.
 */
-function archiveToolCall(db, sessionId, seq, time, data) {
+function archiveToolCall(db: DatabaseSync, sessionId: string, seq: number, time: number, data: {
+	callId?: unknown;
+	[key: string]: unknown;
+}) {
 	if (typeof data?.callId !== "string" || data.callId.length === 0) return;
 	/*
 	* 参数这一格以前写死 `'exact'`。它和事件行是两份序列化，可能一份成一份败
@@ -339,7 +342,12 @@ function archiveToolCall(db, sessionId, seq, time, data) {
 * @param data - `tool/result` payload.
 * @returns whether a call row was updated.
 */
-function archiveToolResult(db, sessionId, seq, time, data) {
+function archiveToolResult(db: DatabaseSync, sessionId: string, seq: number, time: number, data: {
+	message?: { toolCallId?: unknown; content?: unknown; isError?: unknown };
+	error?: { name?: unknown; code?: unknown; reason?: unknown };
+	meta?: unknown;
+	[key: string]: unknown;
+}) {
 	const callId = typeof data?.message?.toolCallId === "string" ? data.message.toolCallId : "";
 	if (callId.length === 0) return false;
 	const message = data.message ?? {};
@@ -352,7 +360,7 @@ function archiveToolResult(db, sessionId, seq, time, data) {
   `).run(seq, time, JSON.stringify(message["content"] ?? null), message["isError"] === true ? 1 : 0, typeof error?.name === "string" ? error.name : null, typeof error?.code === "string" ? error.code : null, typeof error?.reason === "string" ? error.reason : null, data.meta === void 0 ? null : JSON.stringify(data.meta), sessionId, callId).changes > 0;
 }
 /** Delete `arc_tool` rows whose session no longer has any event. */
-function collectOrphanTools(db) {
+function collectOrphanTools(db: DatabaseSync) {
 	db.prepare("DELETE FROM arc_tool WHERE session_id NOT IN (SELECT DISTINCT session_id FROM arc_event)").run();
 }
 /**
@@ -371,7 +379,24 @@ function collectOrphanTools(db) {
 * @param now - capture clock.
 * @returns the new row id, or 0 when the event was already present.
 */
-function captureEvent(store, config, sessionId, event, now) {
+function captureEvent(store: InstanceType<typeof MemoryStore>, config, sessionId: string, event: {
+	type?: unknown;
+	seq?: unknown;
+	time?: unknown;
+	ignorable?: unknown;
+	data: {
+		callId?: unknown;
+		message?: { toolCallId?: unknown; content?: unknown; isError?: unknown };
+		error?: { name?: unknown; code?: unknown; reason?: unknown };
+		arguments?: unknown;
+		turn?: unknown;
+		step?: unknown;
+		name?: unknown;
+		meta?: unknown;
+		content?: unknown;
+		[key: string]: unknown;
+	};
+}, now: number) {
 	const type = typeof event?.type === "string" ? event.type : "";
 	const seq = asNumber$1(event?.seq, -1);
 	if (type.length === 0 || !Number.isInteger(seq) || seq < 0) return 0;
@@ -440,7 +465,7 @@ function captureEvent(store, config, sessionId, event, now) {
 * @param l0Id - the L0 row id.
 * @returns whether a new link was written.
 */
-function linkArchive(store, sessionId, seq, l0Id) {
+function linkArchive(store: InstanceType<typeof MemoryStore>, sessionId: string, seq: number, l0Id: number) {
 	if (!Number.isInteger(seq) || !Number.isFinite(l0Id) || l0Id <= 0) return false;
 	/*
 	* `WHERE EXISTS` 是必须的，不是防御性写法：归档写失败时这个函数仍会被调用
@@ -593,7 +618,7 @@ function archiveVerify(store, options: { sessionId?: string; digestCap?: number;
 * @param sessionId - session.
 * @returns event list.
 */
-function exportSession(store, sessionId) {
+function exportSession(store: InstanceType<typeof MemoryStore>, sessionId: string) {
 	const rows = store.db.prepare("SELECT seq, type, time, ignorable, body, fidelity FROM arc_event WHERE session_id = ? ORDER BY seq").all(sessionId);
 	return rows.map((row) => {
 		const fidelity = asString$1(row["fidelity"], ARCHIVE_EXACT);

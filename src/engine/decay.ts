@@ -3,7 +3,7 @@
 * @param input - base, stability, age and exponent.
 * @returns `base · (1 + t/S)^(−d)`.
 */
-function strength({ base, stability, ageDays: ageDays$1, d }) {
+function strength({ base, stability, ageDays: ageDays$1, d }: { base: number; stability: number; ageDays: number; d: number }) {
 	const safeStability = Math.max(stability, 1e-6);
 	const safeAge = Math.max(ageDays$1, 0);
 	return base * Math.pow(1 + safeAge / safeStability, -d);
@@ -16,7 +16,7 @@ function strength({ base, stability, ageDays: ageDays$1, d }) {
 * @param sMax - hard cap, typically `sInitial × 50`.
 * @returns the new `S`.
 */
-function boostedStability(stability, boost, sMax) {
+function boostedStability(stability: number, boost: number, sMax: number) {
 	if (boost <= 0) return Math.min(stability, sMax);
 	const grown = stability * (1 + boost * Math.pow(Math.max(stability, 1e-6), -.2));
 	return Math.min(Math.max(grown, stability), sMax);
@@ -30,7 +30,7 @@ function boostedStability(stability, boost, sMax) {
 * @param floor - score floor, default 0.02.
 * @returns a multiplier in [floor, 1].
 */
-function expiryFactor(daysSinceExpiry, halfLifeDays, floor) {
+function expiryFactor(daysSinceExpiry: number, halfLifeDays: number, floor: number) {
 	if (!Number.isFinite(daysSinceExpiry) || daysSinceExpiry < 0) return 1;
 	const raw = Math.pow(.5, daysSinceExpiry / Math.max(halfLifeDays, 1e-6));
 	return Math.max(raw, floor);
@@ -41,7 +41,7 @@ function expiryFactor(daysSinceExpiry, halfLifeDays, floor) {
 * @param salience - emotional salience in [0,1].
 * @returns the base strength.
 */
-function baseFromSalience(salience) {
+function baseFromSalience(salience: number) {
 	return Math.min(1, Math.max(.5, .55 + .45 * clamp01(salience)));
 }
 /**
@@ -52,17 +52,17 @@ function baseFromSalience(salience) {
 * @param parts - the score parts, all already normalized.
 * @returns a score clamped to [floor, ∞).
 */
-function finalScore(parts) {
+function finalScore(parts: { similarity: number; strength: number; emotion: number; layerPenalty: number; expiryFactor: number; conflictFactor: number; floor: number }) {
 	const scaled = (parts.similarity * parts.strength + parts.emotion + parts.layerPenalty) * parts.expiryFactor * parts.conflictFactor;
 	return Math.max(parts.floor, Number.isFinite(scaled) ? scaled : parts.floor);
 }
 /** Clamp a number to [0,1]. */
-function clamp01(value) {
+function clamp01(value: number) {
 	if (!Number.isFinite(value)) return 0;
 	return Math.min(1, Math.max(0, value));
 }
 /** Age of a memory in days, never negative. */
-function ageDays(now, since) {
+function ageDays(now: number, since: number) {
 	return Math.max(0, (now - since) / 864e5);
 }
 
