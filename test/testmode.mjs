@@ -945,35 +945,66 @@ console.log('\nsection 20 收尾顺序与错误传播');
 	const closeError = new Error('close boom');
 	const cleanupError = new Error('cleanup boom');
 
-	let failure = runTeardown(() => order.push('close'), () => order.push('cleanup'), logger);
+	let result = runTeardown(() => order.push('close'), () => order.push('cleanup'), logger);
 	check('先关引擎、再删工作区', order.join('>') === 'close>cleanup', order.join('>'));
-	check('两步都成功时没有错误', failure === null);
+	check('两步都成功时没有错误', result.failed === false && result.error === null);
 
 	order.length = 0;
-	failure = runTeardown(() => {
+	result = runTeardown(() => {
 		order.push('close');
 		throw closeError;
 	}, () => order.push('cleanup'), logger);
 	check('close 失败仍执行清理', order.includes('cleanup'), order.join('>'));
-	check('close 失败返回它自己的错误', failure === closeError);
+	check('close 失败返回它自己的错误', result.failed && result.error === closeError);
 	check('close 失败留下 warn', order.some((line) => line.includes('关闭引擎')));
 
 	order.length = 0;
-	failure = runTeardown(() => {
+	result = runTeardown(() => {
 		throw closeError;
 	}, () => {
 		throw cleanupError;
 	}, logger);
-	check('清理错误不覆盖更早的关闭错误', failure === closeError);
+	check('清理错误不覆盖更早的关闭错误', result.failed && result.error === closeError);
 	check('两步失败各留一条 warn', order.filter((line) => line.startsWith('warn:')).length === 2, order.join(' | '));
 
-	failure = runTeardown(() => {}, () => {
+	result = runTeardown(() => {}, () => {
 		throw cleanupError;
 	}, logger);
-	check('只有清理失败时返回清理错误', failure === cleanupError);
+	check('只有清理失败时返回清理错误', result.failed && result.error === cleanupError);
 
-	failure = runTeardown(() => {}, null, logger);
-	check('没有工作区时只关引擎', failure === null);
+	result = runTeardown(() => {}, null, logger);
+	check('没有工作区时只关引擎', result.failed === false && result.error === null);
+
+	/*
+	* 抛出来的值本身可能就是 `null`：有没有出错要看 `failed`，不能看 `error` 是不是
+	* null——否则 `throw null` 会被当成「一切正常」，连 warn 之外什么都不留下。
+	*/
+	order.length = 0;
+	result = runTeardown(() => {
+		order.push('close');
+		throw null;
+	}, () => order.push('cleanup'), logger);
+	check('close 抛 null 仍算失败', result.failed === true && result.error === null);
+	check('close 抛 null 仍执行清理', order.includes('cleanup'), order.join('>'));
+	check('close 抛 null 留下 warn', order.some((line) => line.includes('关闭引擎')));
+
+	order.length = 0;
+	result = runTeardown(() => {
+		throw null;
+	}, () => {
+		throw cleanupError;
+	}, logger);
+	check('close 抛 null 时保留最早的 null', result.failed && result.error === null);
+	check('close 抛 null 且清理失败仍各留一条 warn', order.filter((line) => line.startsWith('warn:')).length === 2, order.join(' | '));
+
+	order.length = 0;
+	result = runTeardown(() => {
+		throw closeError;
+	}, () => {
+		throw null;
+	}, logger);
+	check('清理抛 null 不覆盖更早的关闭错误', result.failed && result.error === closeError);
+	check('清理抛 null 仍留 warn', order.filter((line) => line.startsWith('warn:')).length === 2, order.join(' | '));
 
 	/* 日志自己坏了也不能改变结果：返回值仍是最初的错误，且不抛。 */
 	const brokenLogger = {
@@ -984,7 +1015,7 @@ console.log('\nsection 20 收尾顺序与错误传播');
 	};
 	let threw = false;
 	try {
-		failure = runTeardown(() => {
+		result = runTeardown(() => {
 			throw closeError;
 		}, () => {
 			throw cleanupError;
@@ -992,7 +1023,17 @@ console.log('\nsection 20 收尾顺序与错误传播');
 	} catch {
 		threw = true;
 	}
-	check('日志抛错不改变传播结果', !threw && failure === closeError);
+	check('日志抛错不改变传播结果', !threw && result.failed && result.error === closeError);
+
+	let nullThrew = false;
+	try {
+		result = runTeardown(() => {
+			throw null;
+		}, () => {}, brokenLogger);
+	} catch {
+		nullThrew = true;
+	}
+	check('日志抛错不吞掉 null 异常', !nullThrew && result.failed === true && result.error === null);
 
 	/* 端到端：正常 dispose 仍然把工作区删干净；清理删不掉时留 warn 且不抛。 */
 	const loom = createLoom({ dbPath: join(base, 'teardown', 'product.db'), settleRounds: 0, config: { testMode: { enabled: true, mode: 'eval', path: sourcePath } } });

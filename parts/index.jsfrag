@@ -121,8 +121,8 @@ function apply(ctx, config) {
 			* 关引擎抛错也必须继续删；两步的错误都记 warn，最早的那个抛出去——不静默
 			* 吞掉，也不让后发生的清理错误盖掉先发生的关闭错误。
 			*/
-			const failure = runTeardown(() => engine?.close(), cleanupWorkspace, logger);
-			if (failure !== null) throw failure;
+			const result = runTeardown(() => engine?.close(), cleanupWorkspace, logger);
+			if (result.failed) throw result.error;
 		}, "memory-loom:store");
 	} catch (error) {
 		/*

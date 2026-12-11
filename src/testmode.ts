@@ -41,6 +41,16 @@ interface PathIdentity {
 	ino: number;
 }
 /**
+* 收尾的结果：有没有哪一步抛过，与抛出来的那个值本身。
+*
+* 分开表示是必须的——JS 允许 `throw null`，用「值是不是 null」判断有没有出错会把
+* 这类异常整个吞掉。
+*/
+interface TeardownResult {
+	failed: boolean;
+	error: unknown;
+}
+/**
 * 这次运行是哪一相。
 *
 * `mode` 优先；`readOnly` 是 bench.1 的旧写法，`false` 等价于建库，其余等价于评测。
@@ -211,19 +221,25 @@ function releaseTestWorkspace(workspace: TestModeWorkspace, logger: Logger): boo
 * 收尾：先关引擎（SQLite 连接），再删工作区。
 *
 * 两步互相独立——关引擎抛错也必须继续删工作区，否则 Windows 上还开着的句柄
-* 会让副本留到下次重启。任何一步失败都记一行 warn 并返回**最早**的那个错误，
-* 后发生的错误不覆盖它；连日志本身抛错也不改变返回值。调用方决定怎么处置这个
-* 返回值：启动失败时重抛原始的启动异常，正常 dispose 时把它抛出去（不静默吞）。
+* 会让副本留到下次重启。任何一步失败都记一行 warn，并在返回值里带上**最早**的
+* 那个错误，后发生的错误不覆盖它；连日志本身抛错也不改变返回值。调用方决定怎么
+* 处置这个返回值：启动失败时重抛原始的启动异常，正常 dispose 时把它抛出去（不静默吞）。
 *
 * @param close - 关闭引擎；引擎还没建出来时传一个空操作。
 * @param cleanup - 删除本实例工作区；没有工作区时为 null。
 * @param logger - 插件日志。
-* @returns 最早发生的错误；两步都成功时为 null。
+* @returns `{ failed, error }`：`failed` 表示有没有哪一步抛过，`error` 是最早那个异常
+* 本身（两步都成功时为 null）。两者必须分开——抛出来的值本身可能就是 `null`，
+* 拿 `error === null` 当「没出错」会把这类异常整个漏掉。
 */
-function runTeardown(close: () => void, cleanup: (() => void) | null, logger: Logger): unknown {
+function runTeardown(close: () => void, cleanup: (() => void) | null, logger: Logger): TeardownResult {
+	let failed = false;
 	let first: unknown = null;
 	const note = (label: string, error: unknown) => {
-		if (first === null) first = error;
+		if (!failed) {
+			failed = true;
+			first = error;
+		}
 		const detail = error instanceof Error ? error.message : String(error);
 		try {
 			logger.warn(`memory-loom: ${label}失败（${detail}）`);
@@ -239,7 +255,7 @@ function runTeardown(close: () => void, cleanup: (() => void) | null, logger: Lo
 	} catch (error) {
 		note("清理工作副本", error);
 	}
-	return first;
+	return { failed, error: first };
 }
 /**
 * 进入测试模式：在库被打开之前把 `config.path` 搬走。
