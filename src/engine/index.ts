@@ -30,7 +30,7 @@ interface EngineOptions {
 	ownerName?: string;
 	timezone?: string | null;
 	diaryRoot?: string | null;
-	/** 召回只读：读路径不落盘任何长期记忆状态（目前只有 `facts.nudged_at`）。 */
+	/** 仅禁止召回计划追问时持久化 `facts.nudged_at`；不代表其他读取路径均为只读。 */
 	recallReadOnly?: boolean;
 }
 /** searchFor 的一行结果。`kind` 决定哪些字段在场：fact 带 quote/quoteVerified/
