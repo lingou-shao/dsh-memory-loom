@@ -81,6 +81,10 @@ jobs:
         # testmode 守两相隔离（ingest 只写隔离库、eval 取一致性快照后只在副本上工作、源库业务字节不变）。
         # testmode 必须在这里，不能只留本地跑：它守的是「跑分不会写进真实记忆」，
         # 而这正是所有读数的前提——本地跑过不等于回归门槛。
+        # archive-max-chars 守 archive.maxEventChars 的传递链路（M1-01）：它走
+        # Config → apply → toEngineConfig → captureEvent 的真实路径，只直接构造带
+        # archive 的 EngineConfig 是测不出来的。这类白名单漏字段的回归不崩、不报错，
+        # 只表现为「配置写了、行为没变」，和本 workflow 开头写的那种故障同源，必须在 CI。
         # 其余 test/*.mjs 是历史实验脚本，有各自的读数依赖，仍不进 CI。
         #
         # 和下面那步同一个理由：失败原因要**不登录也能看见**。这一档的失败有两种，
@@ -90,7 +94,7 @@ jobs:
         run: |
           echo "host: $(uname -sm) / node $(node -v)"
           fail=0
-          for f in test/archive-01.mjs test/arc02.mjs test/testmode.mjs; do
+          for f in test/archive-01.mjs test/archive-max-chars.mjs test/arc02.mjs test/testmode.mjs; do
             log="$(mktemp)"
             printf '\n── %s\n' "$f"
             if node "$f" > "$log" 2>&1; then
