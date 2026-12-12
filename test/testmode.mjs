@@ -1754,7 +1754,7 @@ console.log('\nsection 25 到期区只读：eval 不写 l0_due 与 due-scan，�
 	* 还没回填的原话（游标停在已回填的最后一行）。两种模式的差别只在「算完写不
 	* 写库」，重算的条数与候选必须一致。
 	*/
-	const budgetSeed = (path, persisted, fresh) => {
+	const budgetSeed = (path, persisted, fresh, { freshFirst = false } = {}) => {
 		snapshotTo(sourcePath, path);
 		const db = new DatabaseSync(path);
 		db.exec('PRAGMA busy_timeout = 5000');
@@ -1765,6 +1765,23 @@ console.log('\nsection 25 到期区只读：eval 不写 l0_due 与 due-scan，�
 		const insertL0 = db.prepare("INSERT INTO l0 (session_id, identity_id, turn, role, text, tokens, created_at, timezone) VALUES ('seed', ?, 1, 'user', ?, '', ?, ?)");
 		const insertDue = db.prepare("INSERT INTO l0_due (l0_id, identity_id, turn, session_id, created_at, tz, due_from, due_to, fest_from, fest_to, text) VALUES (?, ?, 1, 'seed', ?, ?, ?, ?, ?, ?, ?)");
 		let cursor = 0;
+		const freshTexts = [];
+		const freshIds = [];
+		/*
+		* 未回填的行：日期取 ALT 那边的「今天」，所以按 ALT 算的窗口覆盖现在，按
+		* 会话时区重算就掉出今天——被重算与没被重算在输出上一眼可辨。
+		* `freshFirst` 是升级现场的次序：未回填行比缓存行更早（时间戳早、行号小），
+		* 写路径的 fresh 扫描先把它们写回 `l0_due`，stale 预算按 `created_at` 排队
+		* 就先轮到它们。默认次序（游标停在最后一条缓存行）则相反。
+		*/
+		const insertFresh = () => {
+			for (let i = 0; i < fresh; i++) {
+				const text = phrase(altToday, `新事${i}`);
+				freshIds.push(Number(insertL0.run(masterId, text, freshFirst ? now - 110 * DAY : now - 3 * DAY, ALT).lastInsertRowid));
+				freshTexts.push(text);
+			}
+		};
+		if (freshFirst) insertFresh();
 		for (let i = 0; i < persisted; i++) {
 			const text = phrase(yesterday, `旧事${i}`);
 			const saidAt = now - (5 + (i % 100)) * DAY;
@@ -1772,22 +1789,10 @@ console.log('\nsection 25 到期区只读：eval 不写 l0_due 与 due-scan，�
 			insertDue.run(id, masterId, saidAt, ALT, todayWin.from, todayWin.to, todayWin.from, todayWin.to, text);
 			cursor = id;
 		}
-		/*
-		* 未回填的行：日期取 ALT 那边的「今天」，所以按 ALT 算的窗口覆盖现在，按
-		* 会话时区重算就掉出今天——被重算与没被重算在输出上一眼可辨。created_at
-		* 取得比所有缓存行都晚、行号也最大：无论 SQLite 走 rowid 还是
-		* `l0_due_created` 索引，常态那条没有 ORDER BY 的 stale SQL 取前 200 条时
-		* 都轮不到它们。
-		*/
-		const freshTexts = [];
-		for (let i = 0; i < fresh; i++) {
-			const text = phrase(altToday, `新事${i}`);
-			insertL0.run(masterId, text, now - 3 * DAY, ALT);
-			freshTexts.push(text);
-		}
-		db.prepare('INSERT INTO meta (key, value) VALUES (?, ?)').run(`due-scan:${masterId}`, String(cursor));
+		if (!freshFirst) insertFresh();
+		db.prepare('INSERT INTO meta (key, value) VALUES (?, ?)').run(`due-scan:${masterId}`, String(freshFirst ? 0 : cursor));
 		db.close();
-		return { masterId, freshTexts };
+		return { masterId, freshTexts, freshIds };
 	};
 
 	/* ⑤-a：260 条已回填的 stale 行，没有未回填的行。 */
@@ -1848,6 +1853,40 @@ console.log('\nsection 25 到期区只读：eval 不写 l0_due 与 due-scan，�
 	check('⑤-b 评测与常态的到期区逐字一致', fullEval.join('\n') === fullPlain.join('\n'), `eval=${fullEval.join(' | ')} / plain=${fullPlain.join(' | ')}`);
 	check('⑤-b 评测印出来的正是那 3 条叠加层行（预算用完，不重算）', fullEval.length === 3 && fullEval.every((line) => fullSeeded.freshTexts.includes(lineText(line))), fullEval.join(' | '));
 	check('⑤-b 评测没有落盘', fullEvalUntouched);
+
+	/*
+	* ⑤-c：升级现场的次序——未回填行比缓存行更早（时间戳早、行号小），游标还在
+	* 0。写路径的 fresh 扫描先把它们按原时区写回 `l0_due`，随后按 `created_at`
+	* 排队的前 200 条 stale 里**包含**它们，还得挤掉队尾三条缓存行。只读路径若
+	* 先取库里 200 条、叠加层只补剩余，重算的就是另一批行，两种模式的到期区
+	* 会分叉——这正是 ⑤-b 的次序覆盖不到的现场。
+	*/
+	const earlyEvalSeed = join(base, 'due', 'early-eval.db');
+	const earlySeeded = budgetSeed(earlyEvalSeed, 200, 3, { freshFirst: true });
+	const earlyEvalTick = makeLoom('eval', earlyEvalSeed, join(base, 'due', 'early-eval-product.db'));
+	const earlyEvalPath = earlyEvalTick.loom.settings.path;
+	const earlyEvalBefore = { due: dump(earlyEvalPath, 'l0_due', 'l0_id'), scans: dueScans(earlyEvalPath) };
+	await earlyEvalTick.loom.turn('s1', USER_TEXT, '我看看。', { at: now - 60000 });
+	const earlyEval = dueLines(String(earlyEvalTick.loom.memoryBlock('s1')));
+	const earlyEvalUntouched = dump(earlyEvalPath, 'l0_due', 'l0_id') === earlyEvalBefore.due && dueScans(earlyEvalPath) === earlyEvalBefore.scans;
+	earlyEvalTick.loom.dispose();
+
+	const earlyPlainSeed = join(base, 'due', 'early-plain.db');
+	budgetSeed(earlyPlainSeed, 200, 3, { freshFirst: true });
+	const earlyPlainTick = makeLoom('plain', earlyPlainSeed, earlyPlainSeed);
+	await earlyPlainTick.loom.turn('s1', USER_TEXT, '我看看。', { at: now - 60000 });
+	const earlyPlain = dueLines(String(earlyPlainTick.loom.memoryBlock('s1')));
+	const earlyRecomputed = Number(one(earlyPlainSeed, 'SELECT count(*) AS n FROM l0_due WHERE identity_id = ? AND tz = ?', earlySeeded.masterId, TZ).n);
+	const earlyKept = Number(one(earlyPlainSeed, 'SELECT count(*) AS n FROM l0_due WHERE identity_id = ? AND tz = ?', earlySeeded.masterId, ALT).n);
+	const earlyFreshTz = Number(one(earlyPlainSeed, `SELECT count(*) AS n FROM l0_due WHERE identity_id = ? AND tz = ? AND l0_id IN (${earlySeeded.freshIds.map(() => '?').join(',')})`, earlySeeded.masterId, TZ, ...earlySeeded.freshIds).n);
+	earlyPlainTick.loom.dispose();
+
+	check('⑤-c 常态仍只重算 200 条（未回填行占 3 条、挤掉队尾 3 条缓存行）', earlyRecomputed === 200 && earlyKept === 3, `${earlyRecomputed}/${earlyKept}`);
+	check('⑤-c 两种模式的到期区都非空', earlyPlain.length > 0 && earlyEval.length > 0, `${earlyPlain.length}/${earlyEval.length}`);
+	check('⑤-c 未回填行排在预算内，被重算到会话时区', earlyFreshTz === earlySeeded.freshIds.length, String(earlyFreshTz));
+	check('⑤-c 评测与常态的到期区逐字一致', earlyEval.join('\n') === earlyPlain.join('\n'), `eval=${earlyEval.join(' | ')} / plain=${earlyPlain.join(' | ')}`);
+	check('⑤-c 被重算的未回填行按会话时区掉出今天', earlyPlain.every((line) => !earlySeeded.freshTexts.includes(lineText(line))) && earlyEval.every((line) => !earlySeeded.freshTexts.includes(lineText(line))), `${earlyPlain.join(' | ')} / ${earlyEval.join(' | ')}`);
+	check('⑤-c 评测没有落盘', earlyEvalUntouched);
 }
 
 console.log(`\n${pass} PASS / ${fail} FAIL`);
