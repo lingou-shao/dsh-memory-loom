@@ -539,6 +539,18 @@ const SCHEMA = `
   CREATE INDEX IF NOT EXISTS arc_ref_identity ON arc_ref(identity_id, state);
 `;
 /**
+* 高版本库必须在任何可能改写数据库的操作之前被拒绝。
+*
+* `PRAGMA journal_mode = WAL` 会把 DELETE journal 库持久化切成 WAL（改数据库头），
+* 所以 user_version 检查必须发生在设置 journal_mode 之前。这里作为共享文案，
+* openDatabase 的前置检查与 migrate 入口各调用一次；文案不承诺"库文件未改动"，
+* 因为 migrate 内的第二道检查被调用时 journal_mode 可能已经设置过。
+* @param current - 数据库的 PRAGMA user_version。
+*/
+function rejectFutureSchema(current: number): void {
+	if (current > SCHEMA_VERSION) throw new Error(`memory-loom: 数据库 user_version=${current} 高于本版本支持的 ${SCHEMA_VERSION}；可能被更新版本的 memory-loom 写过。为避免旧代码把新结构改回去（补表 / 补列 / 重建索引），已拒绝打开。请升级 memory-loom 到与库匹配的版本，或改用备份库`);
+}
+/**
 * Open (creating if absent) the store and apply the schema.
 * @param path - database file path, or `:memory:` for an ephemeral store.
 * @returns the open connection.
@@ -548,6 +560,11 @@ function openDatabase(path: string): DatabaseSync {
 	const db = new DatabaseSync(path);
 	/* 打开之后任何一步失败都要关连接：迁移可能抛，泄漏的句柄会让副本删不掉。 */
 	try {
+		/*
+		* 前置检查必须早于 journal_mode：后者会把 DELETE journal 库持久化切成 WAL，
+		* 即使随后拒绝打开也会留下改动。只读 user_version 的这一行不写盘。
+		*/
+		rejectFutureSchema(Number(db.prepare("PRAGMA user_version").get()?.user_version ?? 0));
 		// WAL needs shared-memory support. Network shares, some FUSE mounts and a few
 		// corporate roaming homes refuse it, and a throw here would take the whole
 		// profile down before a single turn is recorded. Fall back to the rollback
@@ -592,13 +609,13 @@ function ensureColumn(db: DatabaseSync, table: string, column: string, ddl: stri
 function migrate(db: DatabaseSync): void {
 	const current = Number(db.prepare("PRAGMA user_version").get()?.user_version ?? 0);
 	/*
-	* 拒绝更高版本的库，必须在 SCHEMA 之前：下面每一条 `CREATE … IF NOT EXISTS`
-	* 都会往一个不认识的库里补表 / 补列 / 重建索引，把未来版本刻意删掉的对象
-	* 静默加回来（删表、删列的对照实验见模块一 Batch 4 §19.3）。用旧代码打开
-	* 新库宁可停下，也不能假装兼容、更不能改写它的结构；只读 user_version 的
-	* 这一行不写盘，抛错由 openDatabase 的 catch 关连接。
+	* 第二道保护：openDatabase 已在设置 journal_mode 之前拒绝过高版本库；这里
+	* 在迁移入口再挡一次（覆盖直接调用 migrate 的路径）。必须在 SCHEMA 之前：
+	* 下面每一条 `CREATE … IF NOT EXISTS` 都会往一个不认识的库里补表 / 补列 /
+	* 重建索引，把未来版本刻意删掉的对象静默加回来（对照实验见 Batch 4 §19.3）。
+	* 抛错由 openDatabase 的 catch 关连接。
 	*/
-	if (current > SCHEMA_VERSION) throw new Error(`memory-loom: 数据库 user_version=${current} 高于本版本支持的 ${SCHEMA_VERSION}；可能被更新版本的 memory-loom 写过。为避免旧代码把新结构改回去（补表 / 补列 / 重建索引），已拒绝打开，库文件未改动。请升级 memory-loom 到与库匹配的版本，或改用备份库`);
+	rejectFutureSchema(current);
 	db.exec(SCHEMA);
 	// Retrieval aliases (v2). An older store keeps every row; only the new
 	// column starts empty, and `memory_doctor` reports how many facts still
