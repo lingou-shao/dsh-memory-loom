@@ -949,13 +949,34 @@ var MemoryStore = class {
 	* as a derivative of events in the same session, and two timestamps for the
 	* same deletion would eventually disagree. Orphans are therefore collected
 	* by session after the events are gone.
+	*
+	* That orphan pass alone is not enough. A session that was rebound to
+	* another identity (`upsertSession`) keeps events of both owners, so
+	* `session_id NOT IN (SELECT ... FROM arc_event)` never fires for it and the
+	* erased identity's `args`/`result` stay behind. The tool rows therefore go
+	* first, collected from the sessions this call is about to empty.
 	* @param identityId - identity to erase.
 	* @returns deleted event count.
 	*/
 	purgeArchiveForIdentity(identityId: string) {
 		/*
-		* 引用先删：它是「这段能取回」的承诺，事件没了还留着就是一条指向空洞
-		* 的指针。反过来（先删事件再删引用）中间崩一次，doctor 会看到一条
+		* 工具行最先删，而且必须在 `arc_event` 还在时求值：B0a 期间 `arc_tool`
+		* 没有 `identity_id`（那是 B0b/B3 的列），只能按「本次要删的这批事件
+		* 落在哪些 session」来清。子查询的条件必须与下面删事件的条件逐字一致
+		* ——先删事件会让集合变空，工具行就漏删了。
+		*
+		* 代价：同一 session 里其他身份的工具配对会一起丢。这是有意的隐私
+		* 优先取舍——工具行只是配对的衍生物，正文仍在 `arc_event`；漏删则是
+		* 「已清除」的人的原话还留在库里，不可接受。
+		*
+		* 顺序因此是 工具 → 引用 → 事件。中途失败可能留下事件和引用但没有
+		* 工具配对：那是 `arc02` 配对闸拒绝压缩、正文仍可读的降级，不是
+		* 「清理成功」，别把它写成完整清理。
+		*/
+		this.db.prepare("DELETE FROM arc_tool WHERE session_id IN (SELECT DISTINCT session_id FROM arc_event WHERE identity_id = ?)").run(identityId);
+		/*
+		* 引用先于事件删：它是「这段能取回」的承诺，事件没了还留着就是一条指向
+		* 空洞的指针。反过来（先删事件再删引用）中间崩一次，doctor 会看到一条
 		* active 但取不回的引用——比删干净更糟。
 		*/
 		this.db.prepare("DELETE FROM arc_ref WHERE identity_id = ?").run(identityId);
@@ -974,6 +995,12 @@ var MemoryStore = class {
 	/** Hard-delete one identity's raw turns whose purge deadline has passed. */
 	purgeExpiredL0ForIdentity(identityId: string, now: number) {
 		const n = this.db.prepare("DELETE FROM l0 WHERE identity_id = ? AND purge_at IS NOT NULL AND purge_at <= ? RETURNING id").all(identityId, now).length;
+		/*
+		* 工具行先于事件删，条件与下一句逐字相同。**不能**简化成只按
+		* `identity_id` 清：那会把「同一 session 里尚未到期、本该保留的事件」
+		* 的工具行一起删掉，损失面被无声放大。
+		*/
+		this.db.prepare("DELETE FROM arc_tool WHERE session_id IN (SELECT DISTINCT session_id FROM arc_event WHERE identity_id = ? AND purge_at IS NOT NULL AND purge_at <= ?)").run(identityId, now);
 		const archive = Number(this.db.prepare("DELETE FROM arc_event WHERE identity_id = ? AND purge_at IS NOT NULL AND purge_at <= ?").run(identityId, now).changes);
 		if (archive > 0) this.db.prepare("DELETE FROM arc_tool WHERE session_id NOT IN (SELECT DISTINCT session_id FROM arc_event)").run();
 		if (archive > 0) arc02InvalidateStaleRefs(this.db);
@@ -983,6 +1010,12 @@ var MemoryStore = class {
 	/** Hard-delete raw turns whose visitor deadline has passed (Q20). */
 	purgeExpiredL0(now: number) {
 		const n = this.db.prepare("DELETE FROM l0 WHERE purge_at IS NOT NULL AND purge_at <= ? RETURNING id").all(now).length;
+		/*
+		* 全局路径：session 集合可能横跨多个身份，删的是这些 session 的全部
+		* 工具行——这是已接受的 B0a 隐私优先取舍中损失面最大的一处。条件仍与
+		* 下一句逐字一致：没有本次到期事件的 session 一根都不动。
+		*/
+		this.db.prepare("DELETE FROM arc_tool WHERE session_id IN (SELECT DISTINCT session_id FROM arc_event WHERE purge_at IS NOT NULL AND purge_at <= ?)").run(now);
 		const archive = Number(this.db.prepare("DELETE FROM arc_event WHERE purge_at IS NOT NULL AND purge_at <= ?").run(now).changes);
 		if (archive > 0) this.db.prepare("DELETE FROM arc_tool WHERE session_id NOT IN (SELECT DISTINCT session_id FROM arc_event)").run();
 		if (archive > 0) arc02InvalidateStaleRefs(this.db);

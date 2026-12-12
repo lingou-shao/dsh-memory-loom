@@ -41,31 +41,86 @@ function claimIdentity(input) {
 	store.audit(claimant.id, "identity.claim", "identity_claim", String(id), { displayName }, now);
 	return id;
 }
+let roleSavepointSeq = 0;
+/**
+* Run `body` inside a SQLite savepoint, rolling the whole block back if it throws.
+*
+* A plain sequence of `UPDATE`s is only atomic per statement: a crash or an
+* `SQLITE_IOERR` halfway through leaves some layers moved and the rest not.
+* Savepoints are used instead of `BEGIN`/`COMMIT` because the caller may
+* already be inside a transaction, and nesting is what we need here — the
+* claim verdict and the merge are two levels of one operation.
+* @param db - the store's write connection.
+* @param name - savepoint prefix; a counter keeps nested labels unique.
+* @param body - the writes to run.
+* @returns whatever `body` returned, after the savepoint is released.
+*/
+function inRoleSavepoint(db, name, body) {
+	const label = `${name}_${++roleSavepointSeq}`;
+	db.exec(`SAVEPOINT ${label}`);
+	try {
+		const result = body();
+		db.exec(`RELEASE ${label}`);
+		return result;
+	} catch (error) {
+		/*
+		* `ROLLBACK TO` keeps the savepoint open, so it must be followed by
+		* `RELEASE`; both can fail when SQLite already rolled the whole
+		* transaction back on its own (`SQLITE_FULL`), and that outcome is
+		* already the one we want — swallow it and rethrow the original error.
+		*/
+		try {
+			db.exec(`ROLLBACK TO ${label}`);
+		} catch {}
+		try {
+			db.exec(`RELEASE ${label}`);
+		} catch {}
+		throw error;
+	}
+}
 /**
 * Merge `from` into `to`: every layer moves to the surviving identity.
 * @returns counts of moved rows.
 */
 function mergeIdentities(store, fromId, toId, now) {
-	const db = store.db;
-	const l0 = db.prepare("UPDATE l0 SET identity_id = ? WHERE identity_id = ? RETURNING id").all(toId, fromId);
-	const facts = db.prepare("UPDATE facts SET identity_id = ? WHERE identity_id = ? RETURNING id").all(toId, fromId);
-	const events = db.prepare("UPDATE events SET identity_id = ? WHERE identity_id = ? RETURNING id").all(toId, fromId);
-	db.prepare("UPDATE sessions SET identity_id = ? WHERE identity_id = ?").run(toId, fromId);
-	db.prepare("UPDATE diary SET identity_id = ? WHERE identity_id = ?").run(toId, fromId);
-	db.prepare("UPDATE OR IGNORE persona_overlays SET identity_id = ? WHERE identity_id = ?").run(toId, fromId);
-	const source = store.getIdentity(fromId);
-	if (source !== void 0) store.upsertIdentity({
-		...source,
-		status: "merged",
-		mergedInto: toId,
-		purgeAt: null
+	/*
+	* 整个迁移是一个原子块：层与层之间不存在「合法的一半」。中途失败必须
+	* 全部回滚，否则会出现 l0 已归 toId、facts 仍归 fromId 的库，而 fromId
+	* 已被标成 merged——两层都读不到，也没有任何路径能修回来。
+	*
+	* `UPDATE OR IGNORE persona_overlays` 的冲突行被静默丢弃（既有行为），
+	* 本批未改：它不会让事务失败，但意味着「合并成功」不等于「overlay 完整」。
+	*/
+	return inRoleSavepoint(store.db, "identity_merge", () => {
+		const db = store.db;
+		const l0 = db.prepare("UPDATE l0 SET identity_id = ? WHERE identity_id = ? RETURNING id").all(toId, fromId);
+		const facts = db.prepare("UPDATE facts SET identity_id = ? WHERE identity_id = ? RETURNING id").all(toId, fromId);
+		const events = db.prepare("UPDATE events SET identity_id = ? WHERE identity_id = ? RETURNING id").all(toId, fromId);
+		/*
+		* 归档两层也必须跟着走。不加这两句时，`fromId` 的原话仍挂在它名下，而它
+		* 已被标成 `merged`——`purgeArchiveForIdentity(fromId)` 以后再也点不到这批
+		* 行（没人会去删一个已合并的身份），A 引用也因为 identity 比对失败而全部
+		* 报「没有这个引用」。两层的唯一键都不含 `identity_id`，改属不会撞键。
+		*/
+		db.prepare("UPDATE arc_event SET identity_id = ? WHERE identity_id = ?").run(toId, fromId);
+		db.prepare("UPDATE arc_ref SET identity_id = ? WHERE identity_id = ?").run(toId, fromId);
+		db.prepare("UPDATE sessions SET identity_id = ? WHERE identity_id = ?").run(toId, fromId);
+		db.prepare("UPDATE diary SET identity_id = ? WHERE identity_id = ?").run(toId, fromId);
+		db.prepare("UPDATE OR IGNORE persona_overlays SET identity_id = ? WHERE identity_id = ?").run(toId, fromId);
+		const source = store.getIdentity(fromId);
+		if (source !== void 0) store.upsertIdentity({
+			...source,
+			status: "merged",
+			mergedInto: toId,
+			purgeAt: null
+		});
+		store.audit("master", "identity.merge", "identity", fromId, { into: toId }, now);
+		return {
+			l0: l0.length,
+			facts: facts.length,
+			events: events.length
+		};
 	});
-	store.audit("master", "identity.merge", "identity", fromId, { into: toId }, now);
-	return {
-		l0: l0.length,
-		facts: facts.length,
-		events: events.length
-	};
 }
 /**
 * Apply the master's verdict to a pending claim (Q61).
@@ -76,38 +131,46 @@ function reviewClaim(input) {
 	const { store, now, claimId } = input;
 	const claim = store.claims().find((item) => item.id === claimId);
 	if (claim === void 0 || claim.status !== "pending") return { status: "rejected" };
-	store.reviewClaim(claimId, input.approve, input.note ?? "", now);
-	const claimant = store.getIdentity(claim.claimantIdentity);
-	if (claimant === void 0) return { status: input.approve ? "approved" : "rejected" };
-	if (!input.approve) {
-		store.upsertIdentity({
+	/*
+	* 外层 savepoint：claim 的状态必须先于合并写入（合并要知道裁决已生效），
+	* 但「已裁决」这个状态一旦在合并失败后留下，就成了永久坏账——`status`
+	* 不再是 `pending`，上面那道闸会直接把重试判成 rejected，认领再也推不动。
+	* 所以状态变更和它所授权的合并必须一起成、一起败。
+	*/
+	return inRoleSavepoint(store.db, "claim_review", () => {
+		store.reviewClaim(claimId, input.approve, input.note ?? "", now);
+		const claimant = store.getIdentity(claim.claimantIdentity);
+		if (claimant === void 0) return { status: input.approve ? "approved" : "rejected" };
+		if (!input.approve) {
+			store.upsertIdentity({
+				...claimant,
+				status: "active"
+			});
+			store.audit("master", "identity.claim.reject", "identity", claimant.id, {}, now);
+			return { status: "rejected" };
+		}
+		const existing = store.listIdentities().find((item) => item.role === "friend" && item.name === claim.displayName && item.status === "active");
+		if (existing !== void 0) {
+			mergeIdentities(store, claimant.id, existing.id, now);
+			return {
+				status: "approved",
+				identityId: existing.id
+			};
+		}
+		const promoted = {
 			...claimant,
-			status: "active"
-		});
-		store.audit("master", "identity.claim.reject", "identity", claimant.id, {}, now);
-		return { status: "rejected" };
-	}
-	const existing = store.listIdentities().find((item) => item.role === "friend" && item.name === claim.displayName && item.status === "active");
-	if (existing !== void 0) {
-		mergeIdentities(store, claimant.id, existing.id, now);
+			name: claim.displayName,
+			role: "friend",
+			status: "active",
+			purgeAt: null
+		};
+		store.upsertIdentity(promoted);
+		store.audit("master", "identity.claim.approve", "identity", claimant.id, { name: claim.displayName }, now);
 		return {
 			status: "approved",
-			identityId: existing.id
+			identityId: claimant.id
 		};
-	}
-	const promoted = {
-		...claimant,
-		name: claim.displayName,
-		role: "friend",
-		status: "active",
-		purgeAt: null
-	};
-	store.upsertIdentity(promoted);
-	store.audit("master", "identity.claim.approve", "identity", claimant.id, { name: claim.displayName }, now);
-	return {
-		status: "approved",
-		identityId: claimant.id
-	};
+	});
 }
 /**
 * Schedule or perform deletion (Q20/Q43/Q62).
