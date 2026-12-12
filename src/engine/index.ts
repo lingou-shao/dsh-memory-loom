@@ -32,6 +32,8 @@ interface EngineOptions {
 	diaryRoot?: string | null;
 	/** 仅禁止召回计划追问时持久化 `facts.nudged_at`；不代表其他读取路径均为只读。 */
 	recallReadOnly?: boolean;
+	/** 到期区只读：`l0_due` 与 `due-scan:*` 不落盘，候选在内存里算。 */
+	dueReadOnly?: boolean;
 }
 /** searchFor 的一行结果。`kind` 决定哪些字段在场：fact 带 quote/quoteVerified/
  *  planEnd，event 带 l0/valence/arousal，quote 带 ref，旁路行带 rare。 */
@@ -76,7 +78,7 @@ var MemoryEngine = class MemoryEngine {
 		this.#diaryRoot = options.diaryRoot ?? null;
 		this.#timezone = options.timezone ?? null;
 		this.#recallReadOnly = options.recallReadOnly === true;
-		this.store = new MemoryStore(openDatabase(options.path));
+		this.store = new MemoryStore(openDatabase(options.path), { dueReadOnly: options.dueReadOnly === true });
 		/*
 		* 构造失败必须把刚打开的连接关掉：调用方拿不到这个实例，也就没人能替它
 		* close。测试模式的副本清理要把文件删干净，Windows 上还开着的句柄删不掉。

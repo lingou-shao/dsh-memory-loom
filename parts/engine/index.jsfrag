@@ -33,7 +33,7 @@ var MemoryEngine = class MemoryEngine {
 		this.#diaryRoot = options.diaryRoot ?? null;
 		this.#timezone = options.timezone ?? null;
 		this.#recallReadOnly = options.recallReadOnly === true;
-		this.store = new MemoryStore(openDatabase(options.path));
+		this.store = new MemoryStore(openDatabase(options.path), { dueReadOnly: options.dueReadOnly === true });
 		/*
 		* 构造失败必须把刚打开的连接关掉：调用方拿不到这个实例，也就没人能替它
 		* close。测试模式的副本清理要把文件删干净，Windows 上还开着的句柄删不掉。

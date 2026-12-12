@@ -1490,6 +1490,219 @@ console.log('\nsection 24 召回只读：eval 不写 nudged_at，常态与 inges
 	ingestTick.loom.dispose();
 }
 
+/* ── §25 Batch 4B：eval 到期区只读计算（l0_due / due-scan 不落盘） ─── */
+console.log('\nsection 25 到期区只读：eval 不写 l0_due 与 due-scan，候选在内存里算');
+{
+	const { parseDue } = await import('../lib/index.js');
+	const DAY = 86400000;
+	const now = Date.now();
+	/*
+	* 时区取机器自己的，再原样喂给 config.timezone——这样无论覆写有没有生效，
+	* 引擎用的都是同一个区，下面按日历日构造的「M月D号」才真的落在「今天」。
+	*/
+	const TZ = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+	const dayParts = (ts) => {
+		const parts = new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date(ts));
+		const pick = (type) => Number(parts.find((one) => one.type === type).value);
+		return { y: pick('year'), m: pick('month'), d: pick('day') };
+	};
+	const today = dayParts(now);
+	const yesterday = dayParts(now - DAY);
+	const phrase = (day, tail) => `${day.m}月${day.d}号${tail}`;
+	/* 用产品自己的解析器取窗口，不手算时区边界。 */
+	const windowOf = (day) => {
+		const due = parseDue(`${day.m}月${day.d}号`, now - 10 * DAY, TZ);
+		return { from: due.from, to: due.to };
+	};
+	const todayWin = windowOf(today);
+	const yestWin = windowOf(yesterday);
+
+	const dump = (path, table, order) => {
+		const db = new DatabaseSync(path, { readOnly: true });
+		try {
+			return JSON.stringify(db.prepare(`SELECT * FROM ${table} ORDER BY ${order}`).all());
+		} finally {
+			db.close();
+		}
+	};
+	const one = (path, sql, ...params) => {
+		const db = new DatabaseSync(path, { readOnly: true });
+		try {
+			return db.prepare(sql).get(...params);
+		} finally {
+			db.close();
+		}
+	};
+	const exec = (path, sql, ...params) => {
+		const db = new DatabaseSync(path);
+		try {
+			db.exec('PRAGMA busy_timeout = 5000');
+			return db.prepare(sql).run(...params);
+		} finally {
+			db.close();
+		}
+	};
+	const dueScans = (path) => one(path, "SELECT COALESCE(group_concat(key || '=' || value, ';'), '') AS s FROM meta WHERE key LIKE 'due-scan:%'").s;
+	const headOf = (path, identityId) => Number(one(path, "SELECT COALESCE(MAX(id), 0) AS id FROM l0 WHERE identity_id = ? AND role = 'user'", identityId).id);
+	const dueLines = (block) => String(block).split('\n').filter((line) => line.startsWith('- [今天] '));
+	const USER_TEXT = '我最近有什么安排吗';
+
+	const TEXT_A = phrase(today, '去体检');
+	const TEXT_B = phrase(today, '交材料');
+	const TEXT_C = phrase(today, '取快递');
+	const TEXT_ADD = phrase(today, '还图书');
+	const TEXT_DROP = phrase(yesterday, '寄信');
+
+	/*
+	* 升级前的副本：`l0_due` 清空、`due-scan:*` 删掉，原话里带日子的行一条缓存
+	* 都没有——只读表的话到期区会整片变空，这就是本节要防的失败。
+	*
+	* 另外塞两条**时区对不上**的已有缓存行：它们的原话里没有日子（fresh 的
+	* LIKE 粗筛看不到），只有缓存行里有，所以只有 stale 那条路能救它们。
+	*/
+	const seedDue = (path) => {
+		snapshotTo(sourcePath, path);
+		const db = new DatabaseSync(path);
+		db.exec('PRAGMA busy_timeout = 5000');
+		const masterId = db.prepare("SELECT id FROM identities ORDER BY role = 'master' DESC, created_at LIMIT 1").get()?.id;
+		db.prepare('DELETE FROM l0 WHERE identity_id = ?').run(masterId);
+		db.exec('DELETE FROM l0_due');
+		db.prepare("DELETE FROM meta WHERE key LIKE 'due-scan:%'").run();
+		const insertL0 = db.prepare("INSERT INTO l0 (session_id, identity_id, turn, role, text, tokens, created_at, timezone) VALUES ('seed', ?, 1, 'user', ?, '', ?, ?)");
+		const l0 = (text, saidAt) => Number(insertL0.run(masterId, text, saidAt, TZ).lastInsertRowid);
+		const ids = {
+			a: l0(TEXT_A, now - 20 * DAY),
+			b1: l0(TEXT_B, now - 10 * DAY),
+			b2: l0(TEXT_B, now - 10 * DAY),
+			c: l0(TEXT_C, now - 5 * DAY),
+			drop: l0('闲聊一句', now - 10 * DAY),
+			add: l0('再闲聊一句', now - 10 * DAY)
+		};
+		const insertDue = db.prepare("INSERT INTO l0_due (l0_id, identity_id, turn, session_id, created_at, tz, due_from, due_to, fest_from, fest_to, text) VALUES (?, ?, 1, 'seed', ?, 'UTC', ?, ?, NULL, NULL, ?)");
+		/* 缓存窗口是今天，按当前时区重算出来是昨天 → 必须消失。 */
+		insertDue.run(ids.drop, masterId, now - 10 * DAY, todayWin.from, todayWin.to, TEXT_DROP);
+		/* 缓存窗口是昨天，重算出来是今天 → 必须出现。 */
+		insertDue.run(ids.add, masterId, now - 10 * DAY, yestWin.from, yestWin.to, TEXT_ADD);
+		db.close();
+		return { masterId, ids };
+	};
+	const makeLoom = (mode, dbPath, productPath) => createLoomWithTimers({
+		dbPath: productPath,
+		settleRounds: 0,
+		config: { timezone: TZ, testMode: mode === 'plain' ? { enabled: false } : { enabled: true, mode, path: dbPath } }
+	});
+	const inWindowRows = (path, identityId) => Number(one(path, 'SELECT count(*) AS n FROM l0_due WHERE identity_id = ? AND due_from IS NOT NULL AND due_from <= ? AND due_to >= ?', identityId, now, now).n);
+
+	/* ① 配对：eval 与常态走完全相同的种子与轮次。 */
+	const evalSeed = join(base, 'due', 'eval.db');
+	const evalSeeded = seedDue(evalSeed);
+	const evalTick = makeLoom('eval', evalSeed, join(base, 'due', 'eval-product.db'));
+	const evalPath = evalTick.loom.settings.path;
+	const evalBefore = { due: dump(evalPath, 'l0_due', 'l0_id'), scans: dueScans(evalPath) };
+	await evalTick.loom.turn('s1', USER_TEXT, '我看看。', { at: now - 60000 });
+	const evalFirst = dueLines(String(evalTick.loom.memoryBlock('s1')));
+	await evalTick.loom.turn('s1', USER_TEXT, '我看看。', { at: now - 30000 });
+	const evalSecond = dueLines(String(evalTick.loom.memoryBlock('s1')));
+
+	const plainSeed = join(base, 'due', 'plain.db');
+	const plainSeeded = seedDue(plainSeed);
+	const plainTick = makeLoom('plain', plainSeed, plainSeed);
+	const plainBefore = { due: dump(plainSeed, 'l0_due', 'l0_id'), scans: dueScans(plainSeed) };
+	await plainTick.loom.turn('s1', USER_TEXT, '我看看。', { at: now - 60000 });
+	const plainFirst = dueLines(String(plainTick.loom.memoryBlock('s1')));
+	const plainAfterFirst = { due: dump(plainSeed, 'l0_due', 'l0_id'), scans: dueScans(plainSeed), head: headOf(plainSeed, plainSeeded.masterId) };
+	await plainTick.loom.turn('s1', USER_TEXT, '我看看。', { at: now - 30000 });
+	const plainSecond = dueLines(String(plainTick.loom.memoryBlock('s1')));
+	const plainAfterSecond = { due: dump(plainSeed, 'l0_due', 'l0_id'), scans: dueScans(plainSeed), head: headOf(plainSeed, plainSeeded.masterId) };
+
+	check('评测首次渲染到期区非空（没有被 catch 吞成空区）', evalFirst.length > 0, evalFirst.join(' | '));
+	check('评测首次渲染与常态首次回填后的到期区逐字一致', evalFirst.join('\n') === plainFirst.join('\n'), `eval=${evalFirst.join(' | ')} / plain=${plainFirst.join(' | ')}`);
+	check('评测第二次渲染与第一次一致', evalSecond.join('\n') === evalFirst.join('\n'));
+	check('评测全程 l0_due 全量 dump 不变', dump(evalPath, 'l0_due', 'l0_id') === evalBefore.due);
+	check('评测全程 due-scan:* 元数据不变', dueScans(evalPath) === evalBefore.scans, dueScans(evalPath));
+	check('到期区按 dueTodayMax 截断（种子 5 条命中，只印 2 条）', evalFirst.length === 2, String(evalFirst.length));
+	check('常态首次渲染到期区非空', plainFirst.length > 0, plainFirst.join(' | '));
+	check('常态首次渲染确实回填了 l0_due', dump(plainSeed, 'l0_due', 'l0_id') !== plainBefore.due);
+	check('常态回填后窗口内候选多于 dueTodayMax', inWindowRows(plainSeed, plainSeeded.masterId) === 5, String(inWindowRows(plainSeed, plainSeeded.masterId)));
+	check('常态 due-scan 推进到了 head', Number(plainAfterFirst.scans.split('=')[1]) === plainAfterFirst.head, `${plainAfterFirst.scans} / head=${plainAfterFirst.head}`);
+	check('常态第二次渲染不重复回填', plainAfterSecond.due === plainAfterFirst.due);
+	check('常态第二次渲染 due-scan 仍等于 head', Number(plainAfterSecond.scans.split('=')[1]) === plainAfterSecond.head, `${plainAfterSecond.scans} / head=${plainAfterSecond.head}`);
+	check('常态时区不一致的缓存行被重算覆盖', one(plainSeed, "SELECT count(*) AS n FROM l0_due WHERE identity_id = ? AND tz = 'UTC'", plainSeeded.masterId).n === 0);
+	check('常态第二次渲染与第一次一致', plainSecond.join('\n') === plainFirst.join('\n'));
+	check('常态截断后的两条与评测逐字相同（含并列项的取舍）', plainFirst.join('\n') === evalFirst.join('\n'));
+	evalTick.loom.dispose();
+	plainTick.loom.dispose();
+
+	/* ② ingest 对照：回填、游标、节流与常态同形。 */
+	const ingestSeed = join(base, 'due', 'ingest.db');
+	const ingestSeeded = seedDue(ingestSeed);
+	const ingestTick = makeLoom('ingest', ingestSeed, join(base, 'due', 'ingest-product.db'));
+	await ingestTick.loom.turn('s1', USER_TEXT, '我看看。', { at: now - 60000 });
+	const ingestFirst = dueLines(String(ingestTick.loom.memoryBlock('s1')));
+	const ingestAfterFirst = { due: dump(ingestSeed, 'l0_due', 'l0_id') };
+	await ingestTick.loom.turn('s1', USER_TEXT, '我看看。', { at: now - 30000 });
+	const ingestSecond = dueLines(String(ingestTick.loom.memoryBlock('s1')));
+	check('ingest 首次渲染与常态逐字一致', ingestFirst.join('\n') === plainFirst.join('\n'), ingestFirst.join(' | '));
+	check('ingest 确实回填了 l0_due', ingestAfterFirst.due !== dump(ingestSeed, 'l0_due', 'l0_id') || inWindowRows(ingestSeed, ingestSeeded.masterId) === 5, String(inWindowRows(ingestSeed, ingestSeeded.masterId)));
+	check('ingest due-scan 推进到了 head', Number(dueScans(ingestSeed).split('=')[1]) === headOf(ingestSeed, ingestSeeded.masterId), dueScans(ingestSeed));
+	check('ingest 第二次渲染与第一次一致', ingestSecond.join('\n') === ingestFirst.join('\n'));
+	ingestTick.loom.dispose();
+
+	/* ③ 评测内部不变量：不重扫、删除可见、新追加可见且不落盘。 */
+	const eval2Seed = join(base, 'due', 'eval2.db');
+	const eval2Seeded = seedDue(eval2Seed);
+	const eval2Tick = makeLoom('eval', eval2Seed, join(base, 'due', 'eval2-product.db'));
+	const eval2Path = eval2Tick.loom.settings.path;
+	const eval2Before = { due: dump(eval2Path, 'l0_due', 'l0_id'), scans: dueScans(eval2Path) };
+	await eval2Tick.loom.turn('s1', USER_TEXT, '我看看。', { at: now - 60000 });
+	const first2 = dueLines(String(eval2Tick.loom.memoryBlock('s1')));
+	check('评测（第二组）首次渲染带上了提前量最大的那条', first2.some((line) => line.includes(TEXT_A)), first2.join(' | '));
+	/*
+	* 把已经算过的那一行原话改成不含日子的句子：重扫会把它算没，用叠加层缓存
+	* 则照样出现——这就是「第二次渲染不重复扫描已计算区间」的可观测判据。
+	*/
+	exec(eval2Path, 'UPDATE l0 SET text = ? WHERE id = ?', '今天天气不错', eval2Seeded.ids.a);
+	await eval2Tick.loom.turn('s1', USER_TEXT, '我看看。', { at: now - 30000 });
+	const second2 = dueLines(String(eval2Tick.loom.memoryBlock('s1')));
+	check('第二次渲染没有重扫已计算区间（被改掉原话的那条仍在）', second2.some((line) => line.includes(TEXT_A)), second2.join(' | '));
+	/* 删掉那一行：head 不变（它不是最大行号），所以只能靠存在性检查把它挡掉。 */
+	exec(eval2Path, 'DELETE FROM l0 WHERE id = ?', eval2Seeded.ids.a);
+	await eval2Tick.loom.turn('s1', USER_TEXT, '我看看。', { at: now - 15000 });
+	const third2 = dueLines(String(eval2Tick.loom.memoryBlock('s1')));
+	check('被删除的原话不再从叠加层出现', !third2.some((line) => line.includes(TEXT_A)), third2.join(' | '));
+	/* 评测自己新说的日期原话：提前量最大，一定进前两条。 */
+	const NEW_TEXT = phrase(today, '新加的事');
+	await eval2Tick.loom.turn('s1', NEW_TEXT, '好。', { at: now - 30 * DAY });
+	const fourth2 = dueLines(String(eval2Tick.loom.memoryBlock('s1')));
+	check('评测新追加的日期原话进入到期区', fourth2.some((line) => line.includes(NEW_TEXT)), fourth2.join(' | '));
+	check('新追加原话没有产生 l0_due 持久化记录', dump(eval2Path, 'l0_due', 'l0_id') === eval2Before.due);
+	check('新追加原话没有推进 due-scan 游标', dueScans(eval2Path) === eval2Before.scans, dueScans(eval2Path));
+	eval2Tick.loom.dispose();
+
+	/* ④ 时区变化：会话时区改成 UTC，评测必须重算而不是靠落盘。 */
+	const eval3Seed = join(base, 'due', 'eval3.db');
+	seedDue(eval3Seed);
+	const eval3Tick = makeLoom('eval', eval3Seed, join(base, 'due', 'eval3-product.db'));
+	const eval3Path = eval3Tick.loom.settings.path;
+	const eval3Before = { due: dump(eval3Path, 'l0_due', 'l0_id'), scans: dueScans(eval3Path) };
+	await eval3Tick.loom.turn('s1', USER_TEXT, '我看看。', { at: now - 60000 });
+	exec(eval3Path, "UPDATE sessions SET timezone = 'UTC' WHERE session_id = 's1'");
+	await eval3Tick.loom.turn('s1', USER_TEXT, '我看看。', { at: now - 30000 });
+	const eval3 = dueLines(String(eval3Tick.loom.memoryBlock('s1')));
+	const plain3Seed = join(base, 'due', 'plain3.db');
+	seedDue(plain3Seed);
+	const plain3Tick = makeLoom('plain', plain3Seed, plain3Seed);
+	await plain3Tick.loom.turn('s1', USER_TEXT, '我看看。', { at: now - 60000 });
+	exec(plain3Seed, "UPDATE sessions SET timezone = 'UTC' WHERE session_id = 's1'");
+	await plain3Tick.loom.turn('s1', USER_TEXT, '我看看。', { at: now - 30000 });
+	const plain3 = dueLines(String(plain3Tick.loom.memoryBlock('s1')));
+	check('时区变化后评测到期区非空', eval3.length > 0, eval3.join(' | '));
+	check('时区变化后评测与常态的到期区逐字一致', eval3.join('\n') === plain3.join('\n'), `eval=${eval3.join(' | ')} / plain=${plain3.join(' | ')}`);
+	check('时区变化没有让评测落盘', dump(eval3Path, 'l0_due', 'l0_id') === eval3Before.due && dueScans(eval3Path) === eval3Before.scans);
+	eval3Tick.loom.dispose();
+	plain3Tick.loom.dispose();
+}
+
 console.log(`\n${pass} PASS / ${fail} FAIL`);
 rmSync(base, { recursive: true, force: true });
 process.exit(fail === 0 ? 0 : 1);

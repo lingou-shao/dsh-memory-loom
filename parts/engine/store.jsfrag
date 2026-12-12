@@ -220,6 +220,61 @@ const PLAN_PASS2 = `AND CASE
         AND json_extract(evidence, '$.promisor') IN ('user', 'assistant', 'both', 'unknown') THEN 0
       ELSE 1
     END = 1`;
+/**
+* 这一行说的是哪个日子——**纯计算**，`rememberDue` 与只读叠加层共用同一份。
+*
+* 两条判据原样保留：窗口超过一天且不是节日的不算；离说的那天不足两天的不算。
+* 两种模式都算（普通与节日），命中不了的那一模式是 null。
+* @param text - 原话。
+* @param said - 说的时刻。
+* @param tz - 说的时区。
+* @returns `{ plain, festive }`，两者都可能为 null。
+*/
+function dueWindowsOf(text, said, tz) {
+	const usable = (due) => {
+		if (due === null || due === void 0) return null;
+		if (due.to - due.from > 864e5 && due.kind !== "festival") return null;
+		if (due.from - startOfLocalDay(said, tz) < 2 * 864e5) return null;
+		return due;
+	};
+	return {
+		plain: usable(latestDue(text, said, tz, { festive: false })),
+		festive: usable(latestDue(text, said, tz, { festive: true }))
+	};
+}
+/* 到期区三条 SQL。写路径与只读路径共用同一份文本，不允许各写一份。 */
+const DUE_FRESH_SQL = `
+      SELECT id, turn, session_id, text, created_at, timezone FROM l0
+      WHERE identity_id = ? AND role = 'user' AND id > ? AND id <= ?
+        AND (text LIKE '%周%' OR text LIKE '%号%' OR text LIKE '%月%'
+             OR text LIKE '%明天%' OR text LIKE '%后天%' OR text LIKE '%明晚%'
+             OR text LIKE '%明早%' OR text LIKE '%日%'
+             /* 节日词：'%月%' 已经覆盖「腊月」「正月」「冬月」，其余得单列，
+                否则「春节前三天」「中秋得加班」连候选都进不来。
+                （别在这段里写反引号：它会把模板串提前闭合，编译期看不出来，
+                 运行时是一个 ReferenceError，还被 catch 吞成「到期区为空」。） */
+             OR text LIKE '%春节%' OR text LIKE '%过年%' OR text LIKE '%中秋%'
+             OR text LIKE '%端午%' OR text LIKE '%元宵%' OR text LIKE '%除夕%'
+             OR text LIKE '%清明%' OR text LIKE '%重阳%' OR text LIKE '%腊八%'
+             OR text LIKE '%小年%' OR text LIKE '%元旦%' OR text LIKE '%国庆%'
+             OR text LIKE '%农历%' OR text LIKE '%阴历%')
+      ORDER BY id
+    `;
+const DUE_STALE_SQL = `
+      SELECT l0_id, turn, session_id, created_at, text FROM l0_due
+      WHERE identity_id = ? AND tz <> ? LIMIT 200
+    `;
+const DUE_WINDOW_SQL = (festive) => festive === true ? `
+      SELECT l0_id AS id, turn, session_id, text, created_at, fest_from AS due_from, fest_to AS due_to
+      FROM l0_due
+      WHERE identity_id = ? AND created_at >= ? AND fest_from IS NOT NULL
+        AND fest_from <= ? AND fest_to >= ?
+    ` : `
+      SELECT l0_id AS id, turn, session_id, text, created_at, due_from, due_to
+      FROM l0_due
+      WHERE identity_id = ? AND created_at >= ? AND due_from IS NOT NULL
+        AND due_from <= ? AND due_to >= ?
+    `;
 /** The store: one connection, typed statements, no policy. */
 var MemoryStore = class {
 	db;
@@ -246,8 +301,18 @@ var MemoryStore = class {
 	identitySpread = null;
 	seenIdentities = null;
 	vocabOk = null;
-	constructor(db) {
+	/** 到期区只读：不落 `l0_due`，也不推 `due-scan:*`；候选在内存里算。 */
+	#dueReadOnly = false;
+	/*
+	* 只读叠加层，按身份一份。键里的三个量缺一不可：`scanned` 是库里持久化的
+	* 游标（它变了说明库被换过），`tz` 变了要按新时区重算，`head` 记的是已经算
+	* 到哪一行——只补新增区间，不重复冷扫（升级前的库冷扫一次是 4 秒级）。
+	* 实例级、不落盘：rewind 会 dispose 重建实例，缓存自然归零。
+	*/
+	#dueOverlay = /* @__PURE__ */ new Map();
+	constructor(db, options) {
 		this.db = db;
+		this.#dueReadOnly = options?.dueReadOnly === true;
 	}
 	/** `l0` 变了：让所有按行数/频率算出来的东西一起失效。 */
 	bumpL0(identityId) {
@@ -408,19 +473,18 @@ var MemoryStore = class {
 	* @param input - the same record `appendL0` took.
 	*/
 	rememberDue(id, input) {
+		/*
+		* 只读评测一笔都不落：`l0_due` 与 `due-scan:*` 都是长期记忆上的派生状态，
+		* 写下去会改掉后面每一轮的起点。候选由 `quotesOnDay` 的只读叠加层在内存
+		* 里算出来（同一份 `dueWindowsOf`），所以到期区一个字都不少。
+		*/
+		if (this.#dueReadOnly) return;
 		if (input.role !== "user") return;
 		const text = input.text;
 		const said = input.createdAt;
 		if (typeof text !== "string" || !Number.isFinite(said)) return;
 		const tz = typeof input.timezone === "string" && input.timezone.length > 0 ? input.timezone : "UTC";
-		const usable = (due) => {
-			if (due === null || due === void 0) return null;
-			if (due.to - due.from > 864e5 && due.kind !== "festival") return null;
-			if (due.from - startOfLocalDay(said, tz) < 2 * 864e5) return null;
-			return due;
-		};
-		const plain = usable(latestDue(text, said, tz, { festive: false }));
-		const festive = usable(latestDue(text, said, tz, { festive: true }));
+		const { plain, festive } = dueWindowsOf(text, said, tz);
 		if (plain === null && festive === null) return;
 		this.db.prepare(`
       INSERT INTO l0_due (l0_id, identity_id, turn, session_id, created_at, tz, due_from, due_to, fest_from, fest_to, text)
@@ -1871,6 +1935,30 @@ var MemoryStore = class {
 	*/
 	quotesOnDay(identityId, at, timeZone, limit, festive) {
 		if (!Number.isFinite(at)) return [];
+		const out = this.#dueReadOnly
+			? this.#dueCandidatesReadOnly(identityId, at, timeZone, festive)
+			: this.#dueCandidatesPersisted(identityId, at, timeZone, festive);
+		out.sort((a, b) => {
+			const leadA = a.dueFrom - startOfLocalDay(a.createdAt, timeZone);
+			const leadB = b.dueFrom - startOfLocalDay(b.createdAt, timeZone);
+			if (leadA !== leadB) return leadB - leadA;
+			/*
+			* 商量的句子沉到陈述句之后。这一层必须在 `DUE_INTENT` **前面**：
+			* 「要不要」里含「要」、「是不是该」里含「该」，放到后面就是让商量句
+			* 用 `DUE_INTENT` 给自己投票（§110）。
+			*/
+			const askA = DUE_ASK.test(a.text) ? 1 : 0;
+			const askB = DUE_ASK.test(b.text) ? 1 : 0;
+			if (askA !== askB) return askA - askB;
+			const markA = DUE_INTENT.test(a.text) ? 0 : 1;
+			const markB = DUE_INTENT.test(b.text) ? 0 : 1;
+			if (markA !== markB) return markA - markB;
+			return b.createdAt - a.createdAt;
+		});
+		return out.slice(0, limit);
+	}
+	/** 写路径：回填、推进游标、时区重算，然后查表。SQL 与语义一个字都没改。 */
+	#dueCandidatesPersisted(identityId, at, timeZone, festive) {
 		/*
 		* 只看最近 120 天。再早的句子即使解出今天，也多半是「去年那个周二」——
 		* 而 120 天足够覆盖「下个月15号前」这种最长的一次性承诺。
@@ -1892,23 +1980,7 @@ var MemoryStore = class {
 		const head = asNumber$1(this.db.prepare("SELECT COALESCE(MAX(id), 0) AS id FROM l0 WHERE identity_id = ? AND role = 'user'").get(identityId)["id"]);
 		const scanned = Number(this.getMeta(scanKey) ?? 0);
 		if (head > scanned) {
-			const fresh = this.db.prepare(`
-      SELECT id, turn, session_id, text, created_at, timezone FROM l0
-      WHERE identity_id = ? AND role = 'user' AND id > ? AND id <= ?
-        AND (text LIKE '%周%' OR text LIKE '%号%' OR text LIKE '%月%'
-             OR text LIKE '%明天%' OR text LIKE '%后天%' OR text LIKE '%明晚%'
-             OR text LIKE '%明早%' OR text LIKE '%日%'
-             /* 节日词：'%月%' 已经覆盖「腊月」「正月」「冬月」，其余得单列，
-                否则「春节前三天」「中秋得加班」连候选都进不来。
-                （别在这段里写反引号：它会把模板串提前闭合，编译期看不出来，
-                 运行时是一个 ReferenceError，还被 catch 吞成「到期区为空」。） */
-             OR text LIKE '%春节%' OR text LIKE '%过年%' OR text LIKE '%中秋%'
-             OR text LIKE '%端午%' OR text LIKE '%元宵%' OR text LIKE '%除夕%'
-             OR text LIKE '%清明%' OR text LIKE '%重阳%' OR text LIKE '%腊八%'
-             OR text LIKE '%小年%' OR text LIKE '%元旦%' OR text LIKE '%国庆%'
-             OR text LIKE '%农历%' OR text LIKE '%阴历%')
-      ORDER BY id
-    `).all(identityId, scanned, head);
+			const fresh = this.db.prepare(DUE_FRESH_SQL).all(identityId, scanned, head);
 			for (const row of fresh) {
 				this.rememberDue(asNumber$1(row["id"]), {
 					identityId,
@@ -1926,10 +1998,7 @@ var MemoryStore = class {
 		* 时区对不上的行重算一遍。条数上限 200 是为了别在异常数据上卡住：正常
 		* 情况下这里是空集（写侧用的就是同一个时区），一次索引查询的成本。
 		*/
-		const stale = this.db.prepare(`
-      SELECT l0_id, turn, session_id, created_at, text FROM l0_due
-      WHERE identity_id = ? AND tz <> ? LIMIT 200
-    `).all(identityId, timeZone);
+		const stale = this.db.prepare(DUE_STALE_SQL).all(identityId, timeZone);
 		for (const row of stale) {
 			this.rememberDue(asNumber$1(row["l0_id"]), {
 				identityId,
@@ -1946,17 +2015,7 @@ var MemoryStore = class {
 		* 节日模式看 `fest_from/fest_to`。命中不了的那一列存的是 NULL，比较
 		* 自然是假，所以不需要额外的开关列。
 		*/
-		const out = this.db.prepare(festive === true ? `
-      SELECT l0_id AS id, turn, session_id, text, created_at, fest_from AS due_from, fest_to AS due_to
-      FROM l0_due
-      WHERE identity_id = ? AND created_at >= ? AND fest_from IS NOT NULL
-        AND fest_from <= ? AND fest_to >= ?
-    ` : `
-      SELECT l0_id AS id, turn, session_id, text, created_at, due_from, due_to
-      FROM l0_due
-      WHERE identity_id = ? AND created_at >= ? AND due_from IS NOT NULL
-        AND due_from <= ? AND due_to >= ?
-    `).all(identityId, floor, at, at).map((row) => ({
+		const out = this.db.prepare(DUE_WINDOW_SQL(festive)).all(identityId, floor, at, at).map((row) => ({
 			identityId,
 			id: asNumber$1(row["id"]),
 			turn: asNumber$1(row["turn"]),
@@ -1966,24 +2025,126 @@ var MemoryStore = class {
 			dueFrom: asNumber$1(row["due_from"]),
 			dueTo: asNumber$1(row["due_to"])
 		}));
-		out.sort((a, b) => {
-			const leadA = a.dueFrom - startOfLocalDay(a.createdAt, timeZone);
-			const leadB = b.dueFrom - startOfLocalDay(b.createdAt, timeZone);
-			if (leadA !== leadB) return leadB - leadA;
-			/*
-			* 商量的句子沉到陈述句之后。这一层必须在 `DUE_INTENT` **前面**：
-			* 「要不要」里含「要」、「是不是该」里含「该」，放到后面就是让商量句
-			* 用 `DUE_INTENT` 给自己投票（§110）。
-			*/
-			const askA = DUE_ASK.test(a.text) ? 1 : 0;
-			const askB = DUE_ASK.test(b.text) ? 1 : 0;
-			if (askA !== askB) return askA - askB;
-			const markA = DUE_INTENT.test(a.text) ? 0 : 1;
-			const markB = DUE_INTENT.test(b.text) ? 0 : 1;
-			if (markA !== markB) return markA - markB;
-			return b.createdAt - a.createdAt;
-		});
-		return out.slice(0, limit);
+		return out;
+	}
+	/**
+	* 只读路径：候选在内存里算出来，`l0_due` 与 `due-scan:*` 一个字节都不落。
+	*
+	* 三条 SQL 与写路径是同一份常量：`fresh` 找升级前没回填的行，`stale` 找
+	* 时区对不上的缓存行，窗口查询照旧只读表。区别只有两处——算出来的行放进
+	* 叠加层而不是写进库，游标只留在内存里。
+	*
+	* 合并规则与 `rememberDue` 的 upsert 一一对应：算不出窗口（两套都是 null）
+	* 的行**不动旧缓存**，算得出来的行覆盖四个窗口列，`turn` / `session_id` /
+	* `created_at` / `text` 仍取原行——`l0` 行只增不改，两边的值本来就相同。
+	*
+	* 预排序按 `l0_id ASC`：原排序器四个键全相等时才退到预排顺序，而无论
+	* SQLite 走 `l0_due_created` 索引还是按 rowid 扫，同一 `created_at` 的行
+	* 之间都是 `l0_id` 升序——所以只读与写路径的最终顺序一致，不依赖执行计划。
+	*/
+	#dueCandidatesReadOnly(identityId, at, timeZone, festive) {
+		const floor = at - 120 * 864e5;
+		const scanKey = `due-scan:${identityId}`;
+		const head = asNumber$1(this.db.prepare("SELECT COALESCE(MAX(id), 0) AS id FROM l0 WHERE identity_id = ? AND role = 'user'").get(identityId)["id"]);
+		const scanned = Number(this.getMeta(scanKey) ?? 0);
+		const entry = this.#dueOverlayFor(identityId, scanned, head, timeZone);
+		/* 时区重算：先库里已有的缓存行（沿用 LIMIT 200），再叠加层里时区不符的行。 */
+		const overrides = new Map();
+		for (const row of this.db.prepare(DUE_STALE_SQL).all(identityId, timeZone)) {
+			const computed = this.#dueRowOf(asNumber$1(row["l0_id"]), asNumber$1(row["turn"]), asString$1(row["session_id"]), asNumber$1(row["created_at"]), asString$1(row["text"]), timeZone);
+			if (computed !== null) overrides.set(computed.id, computed);
+		}
+		const freshStale = [...entry.rows.values()].filter((row) => row.tz !== timeZone).sort((a, b) => a.id - b.id).slice(0, 200);
+		for (const row of freshStale) {
+			const computed = this.#dueRowOf(row.id, row.turn, row.sessionId, row.createdAt, row.text, timeZone);
+			if (computed !== null) overrides.set(computed.id, computed);
+		}
+		/* 表里已在窗口内的行，被叠加层覆盖的那些要按新窗口重判。 */
+		const superseded = new Set([...entry.rows.keys(), ...overrides.keys()]);
+		const merged = new Map();
+		for (const row of this.db.prepare(DUE_WINDOW_SQL(festive)).all(identityId, floor, at, at).map((row) => ({
+			identityId,
+			id: asNumber$1(row["id"]),
+			turn: asNumber$1(row["turn"]),
+			sessionId: asString$1(row["session_id"]),
+			text: asString$1(row["text"]),
+			createdAt: asNumber$1(row["created_at"]),
+			dueFrom: asNumber$1(row["due_from"]),
+			dueTo: asNumber$1(row["due_to"])
+		}))) if (!superseded.has(row.id)) merged.set(row.id, row);
+		/* 叠加层这一侧：窗口判据与 SQL 的 WHERE 一条一条对应。 */
+		const hits = [];
+		for (const row of [...overrides.values(), ...[...entry.rows.values()].filter((one) => !overrides.has(one.id))]) {
+			const from = festive === true ? row.festFrom : row.dueFrom;
+			const to = festive === true ? row.festTo : row.dueTo;
+			if (from === null || to === null) continue;
+			if (row.createdAt < floor || from > at || to < at) continue;
+			hits.push(row);
+		}
+		/*
+		* 原话被删掉的行不许再从叠加层里出来。库里的缓存行有触发器跟着删，这里
+		* 只需要管内存里那一份；顺手把已经不存在的行从缓存里清掉。
+		*/
+		if (hits.length > 0) {
+			const ids = hits.map((row) => row.id);
+			const alive = new Set(this.db.prepare(`SELECT id FROM l0 WHERE id IN (${ids.map(() => "?").join(",")})`).all(...ids).map((row) => asNumber$1(row["id"])));
+			for (const row of hits) {
+				if (!alive.has(row.id)) {
+					entry.rows.delete(row.id);
+					continue;
+				}
+				merged.set(row.id, {
+					identityId,
+					id: row.id,
+					turn: row.turn,
+					sessionId: row.sessionId,
+					text: row.text,
+					createdAt: row.createdAt,
+					dueFrom: festive === true ? row.festFrom : row.dueFrom,
+					dueTo: festive === true ? row.festTo : row.dueTo
+				});
+			}
+		}
+		return [...merged.values()].sort((a, b) => a.id - b.id);
+	}
+	/** 一行的两套窗口；算不出来返回 null（镜像 `rememberDue` 的提前 return）。 */
+	#dueRowOf(id, turn, sessionId, said, text, tz) {
+		if (typeof text !== "string" || !Number.isFinite(said)) return null;
+		const { plain, festive } = dueWindowsOf(text, said, tz);
+		if (plain === null && festive === null) return null;
+		return {
+			id,
+			turn,
+			sessionId,
+			createdAt: said,
+			text,
+			tz,
+			dueFrom: plain === null ? null : plain.from,
+			dueTo: plain === null ? null : plain.to,
+			festFrom: festive === null ? null : festive.from,
+			festTo: festive === null ? null : festive.to
+		};
+	}
+	/**
+	* 取（并按需补算）某个身份的只读叠加层。
+	*
+	* `scanned` 变了、`tz` 变了、或者 `head` 倒退（行被删了）都重建；否则只对
+	* `(entry.head, head]` 这段新增区间补算——同一 head 重复调用不会重扫。
+	*/
+	#dueOverlayFor(identityId, scanned, head, timeZone) {
+		let entry = this.#dueOverlay.get(identityId);
+		if (entry === void 0 || entry.scanned !== scanned || entry.tz !== timeZone || head < entry.head) {
+			entry = { scanned, head: scanned, tz: timeZone, rows: new Map() };
+			this.#dueOverlay.set(identityId, entry);
+		}
+		if (head > entry.head) {
+			for (const row of this.db.prepare(DUE_FRESH_SQL).all(identityId, entry.head, head)) {
+				const computed = this.#dueRowOf(asNumber$1(row["id"]), asNumber$1(row["turn"]), asString$1(row["session_id"]), asNumber$1(row["created_at"]), asString$1(row["text"]), asString$1(row["timezone"]) || timeZone);
+				if (computed !== null) entry.rows.set(computed.id, computed);
+			}
+			entry.head = head;
+		}
+		return entry;
 	}
 	/**
 	* Every standing instruction's text, for duplicate detection.

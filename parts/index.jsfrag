@@ -95,7 +95,12 @@ function apply(ctx, config) {
 			* 那是长期记忆上的一列，写下去会改掉后面每一轮的起点。ingest 与常态
 			* 不传这个字段，照旧落盘。
 			*/
-			recallReadOnly: evalReadOnly
+			recallReadOnly: evalReadOnly,
+			/*
+			* 到期区只读：`l0_due` 与 `due-scan:*` 是长期记忆上的派生状态，评测中途
+			* 写下去会改掉后面每一轮的起点。候选改在内存里算，到期区内容不变。
+			*/
+			dueReadOnly: evalReadOnly
 		});
 		/** The hook index shares the engine's connection; `engine.close()` closes both. */
 		indexStore = new HookIndex(engine.store.db, {
