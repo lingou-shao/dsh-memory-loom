@@ -1501,21 +1501,31 @@ console.log('\nsection 25 到期区只读：eval 不写 l0_due 与 due-scan，�
 	* 引擎用的都是同一个区，下面按日历日构造的「M月D号」才真的落在「今天」。
 	*/
 	const TZ = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
-	const dayParts = (ts) => {
-		const parts = new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date(ts));
+	const dayPartsIn = (ts, zone) => {
+		const parts = new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date(ts));
 		const pick = (type) => Number(parts.find((one) => one.type === type).value);
 		return { y: pick('year'), m: pick('month'), d: pick('day') };
 	};
+	const dayParts = (ts) => dayPartsIn(ts, TZ);
+	const dayKey = (day) => `${day.y}-${day.m}-${day.d}`;
 	const today = dayParts(now);
 	const yesterday = dayParts(now - DAY);
 	const phrase = (day, tail) => `${day.m}月${day.d}号${tail}`;
 	/* 用产品自己的解析器取窗口，不手算时区边界。 */
-	const windowOf = (day) => {
-		const due = parseDue(`${day.m}月${day.d}号`, now - 10 * DAY, TZ);
+	const windowOf = (day, zone = TZ) => {
+		const due = parseDue(`${day.m}月${day.d}号`, now - 10 * DAY, zone);
 		return { from: due.from, to: due.to };
 	};
 	const todayWin = windowOf(today);
 	const yestWin = windowOf(yesterday);
+	/*
+	* 另一个时区，两条都满足才用得上：不能等于会话时区（否则没有 stale 行），而且
+	* 它那边的「今天」得和会话时区差一天——只有这样，一条按它算出来的窗口才会在
+	* 重算之后掉出今天。南北两端各放一个：这两个区彼此必然差一天，所以至少有一个
+	* 和 TZ 不同日。
+	*/
+	const ALT = ['Pacific/Kiritimati', 'Pacific/Niue', 'Etc/GMT+12', 'Etc/GMT-12'].find((zone) => zone !== TZ && dayKey(dayPartsIn(now, zone)) !== dayKey(today)) ?? 'UTC';
+	const altToday = dayPartsIn(now, ALT);
 
 	const dump = (path, table, order) => {
 		const db = new DatabaseSync(path, { readOnly: true });
@@ -1542,13 +1552,29 @@ console.log('\nsection 25 到期区只读：eval 不写 l0_due 与 due-scan，�
 			db.close();
 		}
 	};
+	const all = (path, sql, ...params) => {
+		const db = new DatabaseSync(path, { readOnly: true });
+		try {
+			return db.prepare(sql).all(...params);
+		} finally {
+			db.close();
+		}
+	};
 	const dueScans = (path) => one(path, "SELECT COALESCE(group_concat(key || '=' || value, ';'), '') AS s FROM meta WHERE key LIKE 'due-scan:%'").s;
 	const headOf = (path, identityId) => Number(one(path, "SELECT COALESCE(MAX(id), 0) AS id FROM l0 WHERE identity_id = ? AND role = 'user'", identityId).id);
-	const dueLines = (block) => String(block).split('\n').filter((line) => line.startsWith('- [今天] '));
+	const DUE_PREFIX = '- [今天] ';
+	const dueLines = (block) => String(block).split('\n').filter((line) => line.startsWith(DUE_PREFIX));
+	const lineText = (line) => line.slice(DUE_PREFIX.length);
 	const USER_TEXT = '我最近有什么安排吗';
 
 	const TEXT_A = phrase(today, '去体检');
-	const TEXT_B = phrase(today, '交材料');
+	/*
+	* 并列的两条原话**文本不同**、四个排序键全等：同一个到期日、同一个 createdAt、
+	* 都不是商量句、都不带意图词。文本相同的话，两种模式把先后换了也照样逐字相等，
+	* 截断边界上的取舍就测不出来。
+	*/
+	const TEXT_B1 = phrase(today, '交材料');
+	const TEXT_B2 = phrase(today, '去银行');
 	const TEXT_C = phrase(today, '取快递');
 	const TEXT_ADD = phrase(today, '还图书');
 	const TEXT_DROP = phrase(yesterday, '寄信');
@@ -1572,8 +1598,8 @@ console.log('\nsection 25 到期区只读：eval 不写 l0_due 与 due-scan，�
 		const l0 = (text, saidAt) => Number(insertL0.run(masterId, text, saidAt, TZ).lastInsertRowid);
 		const ids = {
 			a: l0(TEXT_A, now - 20 * DAY),
-			b1: l0(TEXT_B, now - 10 * DAY),
-			b2: l0(TEXT_B, now - 10 * DAY),
+			b1: l0(TEXT_B1, now - 10 * DAY),
+			b2: l0(TEXT_B2, now - 10 * DAY),
 			c: l0(TEXT_C, now - 5 * DAY),
 			drop: l0('闲聊一句', now - 10 * DAY),
 			add: l0('再闲聊一句', now - 10 * DAY)
@@ -1586,10 +1612,19 @@ console.log('\nsection 25 到期区只读：eval 不写 l0_due 与 due-scan，�
 		db.close();
 		return { masterId, ids };
 	};
+	/*
+	* `dueTodayMax` 抬到 3：并列组是三条（b1 / b2 / add，四个排序键全等），前两条
+	* 都要印出来才能比先后，第三条正好卡在截断边界上——只印两条的话，边界上的
+	* 取舍只剩一种结果，先后次序反而看不见。
+	*/
 	const makeLoom = (mode, dbPath, productPath) => createLoomWithTimers({
 		dbPath: productPath,
 		settleRounds: 0,
-		config: { timezone: TZ, testMode: mode === 'plain' ? { enabled: false } : { enabled: true, mode, path: dbPath } }
+		config: {
+			timezone: TZ,
+			retrieval: { dueTodayMax: 3 },
+			testMode: mode === 'plain' ? { enabled: false } : { enabled: true, mode, path: dbPath }
+		}
 	});
 	const inWindowRows = (path, identityId) => Number(one(path, 'SELECT count(*) AS n FROM l0_due WHERE identity_id = ? AND due_from IS NOT NULL AND due_from <= ? AND due_to >= ?', identityId, now, now).n);
 
@@ -1620,7 +1655,9 @@ console.log('\nsection 25 到期区只读：eval 不写 l0_due 与 due-scan，�
 	check('评测第二次渲染与第一次一致', evalSecond.join('\n') === evalFirst.join('\n'));
 	check('评测全程 l0_due 全量 dump 不变', dump(evalPath, 'l0_due', 'l0_id') === evalBefore.due);
 	check('评测全程 due-scan:* 元数据不变', dueScans(evalPath) === evalBefore.scans, dueScans(evalPath));
-	check('到期区按 dueTodayMax 截断（种子 5 条命中，只印 2 条）', evalFirst.length === 2, String(evalFirst.length));
+	check('到期区按 dueTodayMax 截断（种子 5 条命中，只印 3 条）', evalFirst.length === 3, String(evalFirst.length));
+	check('两条文本不同的并列原话都进了到期区（先后可辨）', evalFirst.some((line) => line.includes(TEXT_B1)) && evalFirst.some((line) => line.includes(TEXT_B2)), evalFirst.join(' | '));
+	check('截断边界上被切掉的是并列组的第三条', !evalFirst.some((line) => line.includes(TEXT_ADD)) && !plainFirst.some((line) => line.includes(TEXT_ADD)), evalFirst.join(' | '));
 	check('常态首次渲染到期区非空', plainFirst.length > 0, plainFirst.join(' | '));
 	check('常态首次渲染确实回填了 l0_due', dump(plainSeed, 'l0_due', 'l0_id') !== plainBefore.due);
 	check('常态回填后窗口内候选多于 dueTodayMax', inWindowRows(plainSeed, plainSeeded.masterId) === 5, String(inWindowRows(plainSeed, plainSeeded.masterId)));
@@ -1629,7 +1666,13 @@ console.log('\nsection 25 到期区只读：eval 不写 l0_due 与 due-scan，�
 	check('常态第二次渲染 due-scan 仍等于 head', Number(plainAfterSecond.scans.split('=')[1]) === plainAfterSecond.head, `${plainAfterSecond.scans} / head=${plainAfterSecond.head}`);
 	check('常态时区不一致的缓存行被重算覆盖', one(plainSeed, "SELECT count(*) AS n FROM l0_due WHERE identity_id = ? AND tz = 'UTC'", plainSeeded.masterId).n === 0);
 	check('常态第二次渲染与第一次一致', plainSecond.join('\n') === plainFirst.join('\n'));
-	check('常态截断后的两条与评测逐字相同（含并列项的取舍）', plainFirst.join('\n') === evalFirst.join('\n'));
+	check('常态截断后的三条与评测逐字相同（含并列项的取舍）', plainFirst.join('\n') === evalFirst.join('\n'));
+	/*
+	* 并列项的**先后**单独再比一次：逐字相等已经覆盖了它，但把两条原话的位置
+	* 显式拎出来，顺序一旦被换掉，失败信息直接指向问题。
+	*/
+	const tieOrder = (lines) => [lines.findIndex((line) => line.includes(TEXT_B1)), lines.findIndex((line) => line.includes(TEXT_B2))].join(',');
+	check('并列两条的先后次序与常态一致', tieOrder(evalFirst) === tieOrder(plainFirst) && tieOrder(evalFirst) !== '-1,-1', `eval=${tieOrder(evalFirst)} / plain=${tieOrder(plainFirst)}`);
 	evalTick.loom.dispose();
 	plainTick.loom.dispose();
 
@@ -1701,6 +1744,110 @@ console.log('\nsection 25 到期区只读：eval 不写 l0_due 与 due-scan，�
 	check('时区变化没有让评测落盘', dump(eval3Path, 'l0_due', 'l0_id') === eval3Before.due && dueScans(eval3Path) === eval3Before.scans);
 	eval3Tick.loom.dispose();
 	plain3Tick.loom.dispose();
+
+	/*
+	* ⑤ stale 预算边界。写路径的 stale SQL 一次最多取 200 条；只读路径要是库里
+	* 取 200 条、叠加层再取 200 条，异常数据下评测就会比常态多重算一倍。
+	*
+	* 种子：N 条时区对不上的**已回填**缓存行（缓存窗口是今天，按会话时区重算
+	* 出来是昨天，所以被重算的那条必然消失、没被重算的那条必然留下），外加 M 条
+	* 还没回填的原话（游标停在已回填的最后一行）。两种模式的差别只在「算完写不
+	* 写库」，重算的条数与候选必须一致。
+	*/
+	const budgetSeed = (path, persisted, fresh) => {
+		snapshotTo(sourcePath, path);
+		const db = new DatabaseSync(path);
+		db.exec('PRAGMA busy_timeout = 5000');
+		const masterId = db.prepare("SELECT id FROM identities ORDER BY role = 'master' DESC, created_at LIMIT 1").get()?.id;
+		db.prepare('DELETE FROM l0 WHERE identity_id = ?').run(masterId);
+		db.exec('DELETE FROM l0_due');
+		db.prepare("DELETE FROM meta WHERE key LIKE 'due-scan:%'").run();
+		const insertL0 = db.prepare("INSERT INTO l0 (session_id, identity_id, turn, role, text, tokens, created_at, timezone) VALUES ('seed', ?, 1, 'user', ?, '', ?, ?)");
+		const insertDue = db.prepare("INSERT INTO l0_due (l0_id, identity_id, turn, session_id, created_at, tz, due_from, due_to, fest_from, fest_to, text) VALUES (?, ?, 1, 'seed', ?, ?, ?, ?, ?, ?, ?)");
+		let cursor = 0;
+		for (let i = 0; i < persisted; i++) {
+			const text = phrase(yesterday, `旧事${i}`);
+			const saidAt = now - (5 + (i % 100)) * DAY;
+			const id = Number(insertL0.run(masterId, text, saidAt, ALT).lastInsertRowid);
+			insertDue.run(id, masterId, saidAt, ALT, todayWin.from, todayWin.to, todayWin.from, todayWin.to, text);
+			cursor = id;
+		}
+		/*
+		* 未回填的行：日期取 ALT 那边的「今天」，所以按 ALT 算的窗口覆盖现在，按
+		* 会话时区重算就掉出今天——被重算与没被重算在输出上一眼可辨。created_at
+		* 取得比所有缓存行都晚、行号也最大：无论 SQLite 走 rowid 还是
+		* `l0_due_created` 索引，常态那条没有 ORDER BY 的 stale SQL 取前 200 条时
+		* 都轮不到它们。
+		*/
+		const freshTexts = [];
+		for (let i = 0; i < fresh; i++) {
+			const text = phrase(altToday, `新事${i}`);
+			insertL0.run(masterId, text, now - 3 * DAY, ALT);
+			freshTexts.push(text);
+		}
+		db.prepare('INSERT INTO meta (key, value) VALUES (?, ?)').run(`due-scan:${masterId}`, String(cursor));
+		db.close();
+		return { masterId, freshTexts };
+	};
+
+	/* ⑤-a：260 条已回填的 stale 行，没有未回填的行。 */
+	const budgetEvalSeed = join(base, 'due', 'budget-eval.db');
+	budgetSeed(budgetEvalSeed, 260, 0);
+	const budgetEvalTick = makeLoom('eval', budgetEvalSeed, join(base, 'due', 'budget-eval-product.db'));
+	const budgetEvalPath = budgetEvalTick.loom.settings.path;
+	const budgetEvalBefore = { due: dump(budgetEvalPath, 'l0_due', 'l0_id'), scans: dueScans(budgetEvalPath) };
+	await budgetEvalTick.loom.turn('s1', USER_TEXT, '我看看。', { at: now - 60000 });
+	const budgetEval = dueLines(String(budgetEvalTick.loom.memoryBlock('s1')));
+	const budgetEvalUntouched = dump(budgetEvalPath, 'l0_due', 'l0_id') === budgetEvalBefore.due && dueScans(budgetEvalPath) === budgetEvalBefore.scans;
+	budgetEvalTick.loom.dispose();
+
+	const budgetPlainSeed = join(base, 'due', 'budget-plain.db');
+	const budgetPlainSeeded = budgetSeed(budgetPlainSeed, 260, 0);
+	const budgetPlainTick = makeLoom('plain', budgetPlainSeed, budgetPlainSeed);
+	await budgetPlainTick.loom.turn('s1', USER_TEXT, '我看看。', { at: now - 60000 });
+	const budgetPlain = dueLines(String(budgetPlainTick.loom.memoryBlock('s1')));
+	const budgetRecomputed = Number(one(budgetPlainSeed, 'SELECT count(*) AS n FROM l0_due WHERE identity_id = ? AND tz = ?', budgetPlainSeeded.masterId, TZ).n);
+	const budgetKept = all(budgetPlainSeed, 'SELECT text FROM l0_due WHERE identity_id = ? AND tz = ? ORDER BY l0_id', budgetPlainSeeded.masterId, ALT).map((row) => row.text);
+	budgetPlainTick.loom.dispose();
+
+	check('⑤ 常态一次只重算 200 条 stale（260 条里）', budgetRecomputed === 200, String(budgetRecomputed));
+	check('⑤ 常态剩下 60 条保留原缓存窗口', budgetKept.length === 60, String(budgetKept.length));
+	check('⑤ 评测到期区非空', budgetEval.length > 0, budgetEval.join(' | '));
+	check('⑤ 评测与常态的到期区逐字一致', budgetEval.join('\n') === budgetPlain.join('\n'), `eval=${budgetEval.join(' | ')} / plain=${budgetPlain.join(' | ')}`);
+	check('⑤ 评测印出来的全是没被重算的那 60 条', budgetEval.every((line) => budgetKept.includes(lineText(line))), budgetEval.join(' | '));
+	check('⑤ 评测没有落盘', budgetEvalUntouched);
+
+	/* ⑤-b：200 条已回填的 stale 行把预算占满，外加 3 条未回填的 stale 行。 */
+	const freshSample = phrase(altToday, '新事0');
+	const freshAltWin = parseDue(freshSample, now - 3 * DAY, ALT);
+	const freshTzWin = parseDue(freshSample, now - 3 * DAY, TZ);
+	check('⑤-b 种子前提：未回填行按 ALT 算的窗口覆盖现在', freshAltWin.from <= now && freshAltWin.to >= now, `${ALT} ${freshAltWin.from}~${freshAltWin.to} / now=${now}`);
+	check('⑤-b 种子前提：同一条按会话时区重算后掉出今天', !(freshTzWin.from <= now && freshTzWin.to >= now), `${TZ} ${freshTzWin.from}~${freshTzWin.to} / now=${now}`);
+
+	const fullEvalSeed = join(base, 'due', 'full-eval.db');
+	const fullSeeded = budgetSeed(fullEvalSeed, 200, 3);
+	const fullEvalTick = makeLoom('eval', fullEvalSeed, join(base, 'due', 'full-eval-product.db'));
+	const fullEvalPath = fullEvalTick.loom.settings.path;
+	const fullEvalBefore = { due: dump(fullEvalPath, 'l0_due', 'l0_id'), scans: dueScans(fullEvalPath) };
+	await fullEvalTick.loom.turn('s1', USER_TEXT, '我看看。', { at: now - 60000 });
+	const fullEval = dueLines(String(fullEvalTick.loom.memoryBlock('s1')));
+	const fullEvalUntouched = dump(fullEvalPath, 'l0_due', 'l0_id') === fullEvalBefore.due && dueScans(fullEvalPath) === fullEvalBefore.scans;
+	fullEvalTick.loom.dispose();
+
+	const fullPlainSeed = join(base, 'due', 'full-plain.db');
+	budgetSeed(fullPlainSeed, 200, 3);
+	const fullPlainTick = makeLoom('plain', fullPlainSeed, fullPlainSeed);
+	await fullPlainTick.loom.turn('s1', USER_TEXT, '我看看。', { at: now - 60000 });
+	const fullPlain = dueLines(String(fullPlainTick.loom.memoryBlock('s1')));
+	const fullRecomputed = Number(one(fullPlainSeed, 'SELECT count(*) AS n FROM l0_due WHERE identity_id = ? AND tz = ?', fullSeeded.masterId, TZ).n);
+	const fullKept = Number(one(fullPlainSeed, 'SELECT count(*) AS n FROM l0_due WHERE identity_id = ? AND tz = ?', fullSeeded.masterId, ALT).n);
+	fullPlainTick.loom.dispose();
+
+	check('⑤-b 常态的 stale 预算被已回填行占满（重算 200 条）', fullRecomputed === 200, String(fullRecomputed));
+	check('⑤-b 常态的 3 条未回填行没有被重算', fullKept === 3, String(fullKept));
+	check('⑤-b 评测与常态的到期区逐字一致', fullEval.join('\n') === fullPlain.join('\n'), `eval=${fullEval.join(' | ')} / plain=${fullPlain.join(' | ')}`);
+	check('⑤-b 评测印出来的正是那 3 条叠加层行（预算用完，不重算）', fullEval.length === 3 && fullEval.every((line) => fullSeeded.freshTexts.includes(lineText(line))), fullEval.join(' | '));
+	check('⑤-b 评测没有落盘', fullEvalUntouched);
 }
 
 console.log(`\n${pass} PASS / ${fail} FAIL`);
