@@ -315,6 +315,13 @@ const Config$1 = z.object({
 function toEngineConfig(config) {
 	return {
 		locale: config.locale,
+		/*
+		* 归档截断上限必须随引擎配置下发：captureEvent 从 this.config.archive 读它。
+		* 这里只带 maxEventChars，不带 enabled——启用与否由 src/index.ts 的
+		* `config.archive.enabled` 门控（完整插件 config），不在引擎侧重复判断。
+		* 显式 0 用直接取值保留，不能被 `||` / 可选链回退掉。
+		*/
+		archive: { maxEventChars: config.archive.maxEventChars },
 		l0: { ...config.l0 },
 		decay: { ...config.decay },
 		emotion: { ...config.emotion },
