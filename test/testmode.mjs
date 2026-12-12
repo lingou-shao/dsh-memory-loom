@@ -138,7 +138,7 @@ function snapshotTo(source, target) {
 	mkdirSync(dirname(target), { recursive: true });
 	const db = new DatabaseSync(source, { readOnly: true });
 	try {
-		writeFileSync(target, db.serialize(), { flag: 'wx' });
+		db.prepare('VACUUM INTO ?').run(target);
 	} finally {
 		db.close();
 	}
